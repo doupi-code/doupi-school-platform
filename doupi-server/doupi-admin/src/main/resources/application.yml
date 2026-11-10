@@ -48,6 +48,16 @@ user:
 
 # Spring配置
 spring:
+  cloud:
+    nacos:
+      config:
+        enabled: ${DOUPI_NACOS_ENABLED:false}
+        import-check:
+          enabled: ${DOUPI_NACOS_ENABLED:false}
+        server-addr: ${DOUPI_NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: ${DOUPI_NACOS_NAMESPACE:}
+        username: ${DOUPI_NACOS_USERNAME:}
+        password: ${DOUPI_NACOS_PASSWORD:}
   # 资源信息
   messages:
     # 国际化资源文件路径
@@ -116,6 +126,13 @@ plan:
     app-id: ${PLAN_WECHAT_APP_ID:}
     secret: ${PLAN_WECHAT_SECRET:}
     trusted-proxies: ${PLAN_WECHAT_TRUSTED_PROXIES:}
+  sms:
+    secret-id: ${SMS_SECRET_ID:}
+    secret-key: ${SMS_SECRET_KEY:}
+    sdk-app-id: ${SMS_SDK_APP_ID:}
+    sign-name: ${SMS_SIGN_NAME:}
+    login-template-id: ${SMS_LOGIN_TEMPLATE_ID:}
+    region: ${SMS_REGION:ap-guangzhou}
 
 # PageHelper分页插件
 pagehelper:

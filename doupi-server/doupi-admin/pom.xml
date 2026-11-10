@@ -16,6 +16,11 @@
     </description>
 
     <dependencies>
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-nacos-config</artifactId>
+            <version>2025.1.0.0</version>
+        </dependency>
 
         <!-- spring-boot-devtools -->
         <dependency>

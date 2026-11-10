@@ -19,9 +19,9 @@ class TencentLoginSmsSender
     private final String signName;
     private final String templateId;
 
-    TencentLoginSmsSender(@Value("${SMS_SECRET_ID:}") String secretId, @Value("${SMS_SECRET_KEY:}") String secretKey,
-            @Value("${SMS_SDK_APP_ID:}") String appId, @Value("${SMS_SIGN_NAME:}") String signName,
-            @Value("${SMS_LOGIN_TEMPLATE_ID:}") String templateId, @Value("${SMS_REGION:ap-guangzhou}") String region)
+    TencentLoginSmsSender(@Value("${plan.sms.secret-id:}") String secretId, @Value("${plan.sms.secret-key:}") String secretKey,
+            @Value("${plan.sms.sdk-app-id:}") String appId, @Value("${plan.sms.sign-name:}") String signName,
+            @Value("${plan.sms.login-template-id:}") String templateId, @Value("${plan.sms.region:ap-guangzhou}") String region)
     {
         this.appId = appId.trim();
         this.signName = signName.trim();

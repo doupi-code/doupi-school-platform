@@ -23,11 +23,78 @@
 ### 本地验证与上线补测
 
 - Maven 后端打包和 81 项测试通过。恢复登录入口后，重新通过了登录页 WXML/WXSS 编译和页面交互验证，服务端用例覆盖手机号授权失败、短信发送失败及验证码被拒绝后的会话边界。真实短信、Redis 脚本和微信授权仍需联调。一个既有 OCR 用例缺少本地图片样本，本次排除。
-- 在隔离 MySQL 8.4 演练[增量迁移](../../database/migrations/2026-11-07-mini-02-wechat-identity.sql)，验证账号状态、部门、密码和角色分配变更触发会话版本递增。部署环境配置 `PLAN_WECHAT_APP_ID` 和 `PLAN_WECHAT_SECRET`。为核实角色配置 `identity:binding:approve`、教师绑定页权限及可核实部门范围。
-- 反代部署由 Nginx 覆盖 `X-Real-IP` 为 `$remote_addr`，并用 `PLAN_WECHAT_TRUSTED_PROXIES` 填写 Java 服务直接连接的可信代理 IP，多个值以逗号分隔。确认两台客户端的限流桶独立，再进行弱网联调。
-- 在校园服务部署环境配置原腾讯云短信的 `SMS_SECRET_ID`、`SMS_SECRET_KEY`、`SMS_SDK_APP_ID`、`SMS_SIGN_NAME`、`SMS_LOGIN_TEMPLATE_ID`。`SMS_REGION` 默认 `ap-guangzhou`。模板变量沿用原云函数顺序，依次是验证码和有效分钟数。真机检查短信实收、发送冷却、错误、过期、重复使用，以及微信手机号授权成功和取消。[腾讯云发送短信接口](https://cloud.tencent.com/document/product/382/55981)
+#### 1. 核对并执行数据库迁移
 
-- 使用学校 AppID 真机验证两种方式取得同一微信身份，再验证访客申请、其他员工核实、重新登录、撤销，以及 MINI-01 的退出后旧令牌 401。新增微信会话可用公开访校接口，受保护的旧预约接口由 MINI-04 和 MINI-05 按本人及岗位范围接续。
+- **数据库管理员必做，待手工执行。** 2026-11-10 只读核对正式 `stuck-mg` 时，迁移新增的三张表、账号版本字段和核实权限均未发现。隔离联调使用 MySQL 8.4 测试库。本次只有一份需手动执行的 SQL：[MINI-02 微信身份增量迁移](../../database/migrations/2026-11-07-mini-02-wechat-identity.sql)。先在隔离库执行并验证，再按授权窗口操作正式库。备份须覆盖数据、表结构和触发器，并确认备份可以恢复。
+- 迁移脚本按顺序增加 `sys_user.auth_version` 和四个触发器，创建 `sys_external_identity`、`channel_idempotency`、`auth_binding_request` 三张表，再在现有「教师绑定」菜单下登记 `identity:binding:approve`。迁移账号需能执行相应 DDL、创建触发器并写菜单权限。部署脚本只发布应用，本次迁移需手动执行。[后端发布脚本](../../deploy/deploy-server.sh)
+- 在数据库客户端选中目标库，先执行下方只读查询。`recruit:binding:list` 应有启用的 `C` 类型菜单。迁移对象全部缺失且前置菜单存在时，才从头执行迁移脚本。若对象完整，跳过脚本并验证结构、触发器和权限。若只存在一部分或脚本中途报错，记录失败语句并逐项核对，再由数据库管理员补齐。MySQL DDL 会隐式提交。[MySQL 8.4 隐式提交规则](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html)
+- `database/baseline/production-2026-11-05.sql` 是线上结构快照，`database/target/schema.sql` 是目标空库设计，`database/history/` 是历史资料。本次部署只使用上面的增量 SQL。恢复服务时优先回退应用、暂停新入口并保留新增数据。需要数据库恢复时按备份回退方案处理。
+
+```sql
+SELECT DATABASE() AS active_database, VERSION() AS mysql_version;
+
+SELECT TABLE_NAME FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE()
+  AND TABLE_NAME IN ('sys_external_identity', 'channel_idempotency', 'auth_binding_request');
+
+SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_user' AND COLUMN_NAME = 'auth_version';
+
+SELECT TRIGGER_NAME, EVENT_OBJECT_TABLE FROM information_schema.TRIGGERS
+WHERE TRIGGER_SCHEMA = DATABASE()
+  AND TRIGGER_NAME IN ('trg_mini02_account_auth_version', 'trg_mini02_role_insert',
+                       'trg_mini02_role_delete', 'trg_mini02_role_update');
+
+SELECT menu_id, parent_id, menu_type, status, perms FROM sys_menu
+WHERE perms IN ('recruit:binding:list', 'identity:binding:approve');
+```
+
+执行后应看到三张表、四个触发器、`auth_version` 的定义为 `BIGINT NOT NULL DEFAULT 0`，以及教师绑定菜单下启用的 `F` 类型核实权限。隔离库用测试员工核对停用再启用、换部门、改密码和角色分配变更均会使旧员工会话失效。
+
+#### 2. 在服务器和平台配置登录
+
+**运维必做。** 正式 `doupi-server` 已接通私有 Nacos，AppID 已预填。按 [Nacos 控制台配置步骤](../../deploy/nacos/README.md#控制台改配置) 填写微信 AppSecret 和所需短信参数，发布后重启。下方环境变量方式用于本地或回退。
+
+| 变量 | 什么时候必填 | 值的来源 |
+|---|---|---|
+| `PLAN_WECHAT_APP_ID` | 两种登录均必填 | 微信公众平台当前学校小程序的 AppID，与开发者工具当前项目一致 |
+| `PLAN_WECHAT_SECRET` | 两种登录均必填 | 同一小程序对应的 AppSecret，由平台管理员通过授权渠道取得 |
+| `SMS_SECRET_ID`、`SMS_SECRET_KEY` | 短信验证码登录必填 | 原短信通道使用的腾讯云 API 凭据，或获授权调用该短信应用的新凭据 |
+| `SMS_SDK_APP_ID` | 短信验证码登录必填 | 腾讯云短信应用的 `SdkAppId` |
+| `SMS_SIGN_NAME` | 短信验证码登录必填 | 原已审核签名的名称，填写签名内容 |
+| `SMS_LOGIN_TEMPLATE_ID` | 短信验证码登录必填 | 原已审核的国内登录模板 ID。两个变量依次是验证码和有效分钟数 |
+| `SMS_REGION` | 按需覆盖 | 原短信配置地域，默认 `ap-guangzhou` |
+| `PLAN_WECHAT_TRUSTED_PROXIES` | 反代按真实客户端限流时配置 | Java 直接连接的 Nginx 对端 IP，多个地址以逗号分隔。同机回环时先核实实际使用 `127.0.0.1` 或 `::1` |
+
+先用 `sudo systemctl show doupi-server -p EnvironmentFiles` 查看现有注入位置，优先在已有的受保护环境文件中补充变量。若没有现有位置，可用下面的命令准备单独文件。测试环境按实际服务名使用独立配置文件。[systemd 环境文件说明](https://manpages.debian.org/bookworm/systemd/systemd.exec.5.en.html#EnvironmentFile=)
+
+```bash
+sudo mkdir -p /etc/doupi
+sudo touch /etc/doupi/mini-02.env
+sudo chown root:root /etc/doupi/mini-02.env
+sudo chmod 0600 /etc/doupi/mini-02.env
+sudoedit /etc/doupi/mini-02.env
+```
+
+在编辑器中逐行写入 `变量名=实际值`。先准备两项微信变量，短信变量按测试范围补齐。用 `sudo systemctl edit doupi-server` 添加以下设置，保留现有配置。避免用命令行参数写入秘密。
+
+```ini
+[Service]
+EnvironmentFile=/etc/doupi/mini-02.env
+```
+
+**平台管理员按测试范围核对。** 小程序 request 合法域名应已有 `https://doupi.cloud`，本次请求已到达服务器，域名可沿用。快捷登录核对当前 AppID 的微信手机号快速验证能力及可用次数。短信登录核对原腾讯云应用、签名、模板及套餐状态。服务器须能连接 Redis、MySQL 和微信 API，测试短信还须能连接腾讯云短信 API。[腾讯云发送短信接口](https://cloud.tencent.com/document/product/382/55981)
+
+**运维按需。** 若 Nginx 未覆盖转发头，先核实该路由配置，再由 Nginx 用 `proxy_set_header X-Real-IP $remote_addr;` 覆盖客户端同名头。配置变更后先执行 `sudo nginx -t`，通过后再重载 Nginx，使用两个客户端确认限流独立。开发者工具本地代理地址不填进 `PLAN_WECHAT_TRUSTED_PROXIES`。
+
+#### 3. 生效、授权并验收
+
+1. **运维必做。** 确认数据库迁移完整，后端已发布含 `/api/v1/auth/wechat/phone`、`/api/v1/auth/sms/code` 和 `/api/v1/auth/sms/login` 的构建。若改了 systemd 单元或 drop-in，运行 `sudo systemctl daemon-reload`。在授权窗口运行 `sudo systemctl restart doupi-server`，再用 `sudo systemctl is-active doupi-server` 检查服务。只核对新进程中的变量名和非空状态，避免打印完整环境变量。后端版本已正确时，补配置后重启即可。[systemctl 单元操作说明](https://manpages.debian.org/bookworm/systemd/systemctl.1.en.html)
+2. **学校管理员必做。** 使用含 MINI-02 核实页面的管理后台，在「系统管理 → 角色管理」给专用测试核实角色授予「招生管理 → 教师绑定」菜单及子项「小程序员工身份核实」（`identity:binding:approve`），再在「数据权限」选择目标测试员工所属部门。核实人用另一名在用的学校账号重新登录后台。申请人与核实人分开，核实人能看到部门内申请，部门外无权处理。
+3. **小程序测试人员先测两种登录。** 真机使用当前学校 AppID，先重新授权手机号快捷登录，预期登录成功并可查询本人会话。退出后用同一微信号测试短信发送与实收，输入有效验证码后应登录到同一个 `identityId`。补测取消授权、冷却、错误、过期和已使用验证码。
+4. **学校与小程序测试人员联测绑定。** 未绑定身份应为 `VISITOR`。在「我的」提交绑定申请，后台核对同一申请编号后批准。原会话保持访客，重新登录才取得 `STAFF`。后台撤销后，撤销前的员工令牌查询 `/api/v1/auth/me` 应返回 `401`。再用有效测试员工会话补验 MINI-01 的「查询成功 → 退出 → 原令牌查询返回 `401`」。[MINI-01 补测步骤](MINI-01-工程与HTTP.md#线上复测与待补测)
+
+若仍返回 `503 微信登录尚未配置`，优先核对新进程中的两个微信变量。`503 验证码短信尚未配置` 对应短信必填项。`503 身份服务暂不可用` 需按响应 `traceId` 排查 MySQL 迁移、权限和 Redis。`404` 先核对线上构建及反代路径。验收记录可保存时间、步骤、HTTP 状态和 `traceId`，脱敏保存。
 
 验收：缺配置503且无身份/会话写入；无效code401；访客填写任何手机号/角色都无员工权限；同键同正文重放；同键跨绑定目标409；自核实403；范围外核实403；通过后重新登录得到实时岗位范围，停用和撤销立即阻止旧员工会话。
 

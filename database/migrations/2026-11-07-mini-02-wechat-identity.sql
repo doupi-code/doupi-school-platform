@@ -49,8 +49,6 @@ DEFAULT CHARACTER SET=utf8mb4
 COLLATE=utf8mb4_unicode_ci
 COMMENT='sys_external_identity';
 
-/* Target schema definition. The complete schema is at database/target/schema.sql. */
-/* This file adds six channel tables. Existing technical-design tables are not recreated. */
 CREATE TABLE channel_idempotency (
   command_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '渠道命令主键',
   scope_key VARCHAR(128) NOT NULL COMMENT '服务端主体范围IDENTITY或STAFF，不接受body操作者',

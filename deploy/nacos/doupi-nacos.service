@@ -1,0 +1,25 @@
+[Unit]
+Description=Doupi Nacos Configuration Service
+After=network.target
+
+[Service]
+Type=simple
+User=doupi-nacos
+Group=doupi-nacos
+WorkingDirectory=/opt/doupi-nacos/nacos
+UMask=0077
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=768M
+MemorySwapMax=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/doupi-nacos/nacos/data /opt/doupi-nacos/nacos/logs
+ExecStart=/usr/bin/java -Xms256m -Xmx384m -Dnacos.standalone=true -Dnacos.functionMode=microservice -Dnacos.deployment.type=merged -Dnacos.home=/opt/doupi-nacos/nacos -Dloader.path=/opt/doupi-nacos/nacos/plugins,/opt/doupi-nacos/nacos/plugins/health,/opt/doupi-nacos/nacos/plugins/cmdb,/opt/doupi-nacos/nacos/plugins/selector -Dderby.stream.error.file=/opt/doupi-nacos/nacos/logs/derby.log -Dspring.config.additional-location=file:/opt/doupi-nacos/nacos/conf/ -jar /opt/doupi-nacos/nacos/target/nacos-server.jar --logging.config=/opt/doupi-nacos/nacos/conf/nacos-logback.xml
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target
