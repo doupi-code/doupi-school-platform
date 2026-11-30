@@ -138,9 +138,9 @@ public class PrintLedgerExportServiceTest
 
             Row r1Row = details.getRow(2);
             assertNotNull(r1Row);
-            assertEquals("http://101.43.58.160/profile/upload/2026/10/08/math.docx", r1Row.getCell(18).getStringCellValue());
+            assertEquals("https://doupi.cloud/profile/upload/2026/10/08/math.docx", r1Row.getCell(18).getStringCellValue());
             assertNotNull(r1Row.getCell(18).getHyperlink(), "带有文件URL的记录必须生成有效超链接");
-            assertEquals("http://101.43.58.160/profile/upload/2026/10/08/math.docx", r1Row.getCell(18).getHyperlink().getAddress());
+            assertEquals("https://doupi.cloud/profile/upload/2026/10/08/math.docx", r1Row.getCell(18).getHyperlink().getAddress());
 
             // 检查防公式注入
             boolean formulaEscapedFound = false;
@@ -200,6 +200,69 @@ public class PrintLedgerExportServiceTest
             assertEquals(2, wb.getNumberOfSheets());
             assertEquals("总览", wb.getSheetName(0));
             assertEquals("明细", wb.getSheetName(1));
+        }
+    }
+
+    @Test
+    public void testAttachmentUrlNormalizationAndUnuploadedLocalPathHandling() throws IOException
+    {
+        PrintLedgerExportServiceImpl exportService = new PrintLedgerExportServiceImpl();
+        List<EduPrintRecord> rows = new ArrayList<>();
+
+        EduPrintRecord httpDomain = new EduPrintRecord();
+        httpDomain.setPrintId(201L);
+        httpDomain.setPrintName("HTTP域名附件");
+        httpDomain.setPrintTime(new Date(1728896400000L));
+        httpDomain.setAttachment("http://doupi.cloud/profile/upload/hash/58d38a7c.pdf");
+        rows.add(httpDomain);
+
+        EduPrintRecord chineseSpaces = new EduPrintRecord();
+        chineseSpaces.setPrintId(202L);
+        chineseSpaces.setPrintName("含空格中文文件名附件");
+        chineseSpaces.setPrintTime(new Date(1728892800000L));
+        chineseSpaces.setAttachment("http://101.43.58.160/profile/upload/2026/11/29/高三 数学(1).docx");
+        rows.add(chineseSpaces);
+
+        EduPrintRecord relativeProfile = new EduPrintRecord();
+        relativeProfile.setPrintId(203L);
+        relativeProfile.setPrintName("相对路径附件");
+        relativeProfile.setPrintTime(new Date(1728889200000L));
+        relativeProfile.setAttachment("/profile/upload/hash/abc123.docx");
+        rows.add(relativeProfile);
+
+        EduPrintRecord localWechatPath = new EduPrintRecord();
+        localWechatPath.setPrintId(204L);
+        localWechatPath.setPrintName("未上传微信本地相对路径");
+        localWechatPath.setPrintTime(new Date(1728885600000L));
+        localWechatPath.setAttachment("files/file_7b46e16e7c23c0e2_衔接点03 形容词.docx");
+        rows.add(localWechatPath);
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        exportService.exportLedgerToStream(out, rows);
+
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(out.toByteArray())))
+        {
+            Sheet details = wb.getSheet("明细");
+
+            Cell c1 = details.getRow(1).getCell(18);
+            assertEquals("https://doupi.cloud/profile/upload/hash/58d38a7c.pdf", c1.getStringCellValue());
+            assertNotNull(c1.getHyperlink());
+            assertEquals("https://doupi.cloud/profile/upload/hash/58d38a7c.pdf", c1.getHyperlink().getAddress());
+
+            Cell c2 = details.getRow(2).getCell(18);
+            assertEquals("https://doupi.cloud/profile/upload/2026/11/29/高三 数学(1).docx", c2.getStringCellValue());
+            assertNotNull(c2.getHyperlink(), "含中文和空格的URL经编码后必须生成可点击超链接");
+            assertTrue(c2.getHyperlink().getAddress().startsWith("https://doupi.cloud/profile/upload/2026/11/29/"));
+            assertFalse(c2.getHyperlink().getAddress().contains(" "), "超链接地址不能含未编码空格");
+
+            Cell c3 = details.getRow(3).getCell(18);
+            assertEquals("https://doupi.cloud/profile/upload/hash/abc123.docx", c3.getStringCellValue());
+            assertNotNull(c3.getHyperlink());
+            assertEquals("https://doupi.cloud/profile/upload/hash/abc123.docx", c3.getHyperlink().getAddress());
+
+            Cell c4 = details.getRow(4).getCell(18);
+            assertEquals("未上传（仅本地路径：files/file_7b46e16e7c23c0e2_衔接点03 形容词.docx）", c4.getStringCellValue());
+            assertNull(c4.getHyperlink(), "未上传的微信本地相对路径不得生成伪造死链");
         }
     }
 }

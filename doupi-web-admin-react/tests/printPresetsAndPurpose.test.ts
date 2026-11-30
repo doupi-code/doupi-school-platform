@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_PRINT_COUNT_PRESETS,
   DEFAULT_PRINT_PURPOSE_OPTIONS,
+  isUploadedAttachmentUrl,
   mergePurposeAndRemark,
   parsePrintCountPresetsFromDict,
   parsePrintPurposeOptionsFromDict,
@@ -57,4 +58,14 @@ test('togglePurposeOrRemarkTag appends, toggles off existing tags, and clears', 
   assert.equal(togglePurposeOrRemarkTag('课件', '左上角钉'), '课件，左上角钉');
   assert.equal(togglePurposeOrRemarkTag('课件，左上角钉', '课件'), '左上角钉');
   assert.equal(togglePurposeOrRemarkTag('课件，左上角钉', '__CLEAR__'), '');
+});
+
+test('isUploadedAttachmentUrl rejects local WeChat export relative paths and accepts real URLs', () => {
+  assert.equal(isUploadedAttachmentUrl('https://doupi.cloud/profile/upload/hash/abc.pdf'), true);
+  assert.equal(isUploadedAttachmentUrl('http://doupi.cloud/profile/upload/2026/11/a.docx'), true);
+  assert.equal(isUploadedAttachmentUrl('/profile/upload/hash/abc.pdf'), true);
+  assert.equal(isUploadedAttachmentUrl('files/file_7b46e16e7c23c0e2_衔接点03.docx'), false);
+  assert.equal(isUploadedAttachmentUrl('联系人/张老师/files/file_123.pdf'), false);
+  assert.equal(isUploadedAttachmentUrl(''), false);
+  assert.equal(isUploadedAttachmentUrl(null), false);
 });

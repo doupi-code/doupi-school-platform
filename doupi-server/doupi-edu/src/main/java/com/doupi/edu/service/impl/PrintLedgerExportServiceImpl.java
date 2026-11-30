@@ -28,6 +28,7 @@ import org.apache.poi.ss.usermodel.VerticalAlignment;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import com.doupi.common.utils.StringUtils;
 import com.doupi.edu.domain.EduPrintRecord;
@@ -43,6 +44,10 @@ import com.doupi.edu.service.IPrintLedgerExportService;
 public class PrintLedgerExportServiceImpl implements IPrintLedgerExportService
 {
     private static final String DEFAULT_MISSING_NAME = "名称缺失／待核实";
+    private static final String DEFAULT_PUBLIC_BASE_URL = "https://doupi.cloud";
+
+    @Value("${doupi.public-url:https://doupi.cloud}")
+    private String publicBaseUrl = DEFAULT_PUBLIC_BASE_URL;
 
     @Override
     public void exportLedger(HttpServletResponse response, List<EduPrintRecord> list) throws IOException
@@ -305,7 +310,7 @@ public class PrintLedgerExportServiceImpl implements IPrintLedgerExportService
             // 17: 数据说明
             writeTextCell(row, 17, resolveDataRemark(r), styles.textStyle);
             // 18: 文件下载链接
-            writeLinkCell(row, 18, r.getAttachment(), styles.textStyle, styles.linkStyle, workbook);
+            writeLinkCell(row, 18, r.getAttachment(), styles.textStyle, styles.linkStyle, workbook, resolvePublicBaseUrl());
 
             // 仅对有效记录计入合计行
             if (!"2".equals(r.getStatus()))
@@ -414,7 +419,141 @@ public class PrintLedgerExportServiceImpl implements IPrintLedgerExportService
         cell.setCellStyle(style);
     }
 
-    private static void writeLinkCell(Row row, int col, String url, CellStyle textStyle, CellStyle linkStyle, Workbook wb)
+    private String resolvePublicBaseUrl()
+    {
+        String base = StringUtils.isNotEmpty(publicBaseUrl) ? publicBaseUrl.trim() : DEFAULT_PUBLIC_BASE_URL;
+        while (base.endsWith("/"))
+        {
+            base = base.substring(0, base.length() - 1);
+        }
+        return StringUtils.isNotEmpty(base) ? base : DEFAULT_PUBLIC_BASE_URL;
+    }
+
+    /**
+     * 将数据库中的附件地址规范化为可直接访问的统一链接：
+     * - 所有包含 /profile/ 的本站文件（含历史 IP、HTTP 或相对路径）统一规范为 https://doupi.cloud/profile/...
+     * - 合法外部 http(s) 链接保留原样
+     * - 非 URL 的微信本地导出相对路径（如 files/file_...）返回 null，避免生成点击报错的假超链接
+     */
+    public static String normalizeExportAttachmentUrl(String rawUrl, String baseUrl)
+    {
+        if (StringUtils.isEmpty(rawUrl))
+        {
+            return null;
+        }
+        String trimmed = rawUrl.trim();
+        if (trimmed.isEmpty())
+        {
+            return null;
+        }
+        String normalizedBase = StringUtils.isNotEmpty(baseUrl) ? baseUrl.trim() : DEFAULT_PUBLIC_BASE_URL;
+        while (normalizedBase.endsWith("/"))
+        {
+            normalizedBase = normalizedBase.substring(0, normalizedBase.length() - 1);
+        }
+
+        String lower = trimmed.toLowerCase();
+        if (trimmed.startsWith("/profile/"))
+        {
+            return normalizedBase + trimmed;
+        }
+        if (lower.startsWith("http://") || lower.startsWith("https://"))
+        {
+            int schemeEnd = trimmed.indexOf("://") + 3;
+            int pathStart = trimmed.indexOf('/', schemeEnd);
+            if (pathStart > 0)
+            {
+                String pathPart = trimmed.substring(pathStart);
+                if (pathPart.toLowerCase().startsWith("/profile/"))
+                {
+                    return normalizedBase + pathPart;
+                }
+            }
+            return trimmed;
+        }
+        return null;
+    }
+
+    /**
+     * 对 URL 路径中的空格、中文等特殊字符做安全百分号编码，确保 Apache POI 与 Excel/WPS 超链接始终可点击打开
+     */
+    private static String encodeUrlForHyperlink(String url)
+    {
+        int schemeEnd = url.indexOf("://");
+        if (schemeEnd < 0)
+        {
+            return url;
+        }
+        int pathStart = url.indexOf('/', schemeEnd + 3);
+        if (pathStart < 0)
+        {
+            return url;
+        }
+        String authority = url.substring(0, pathStart);
+        String rest = url.substring(pathStart);
+        int queryIdx = rest.indexOf('?');
+        int hashIdx = rest.indexOf('#');
+        int splitIdx = -1;
+        if (queryIdx >= 0 && hashIdx >= 0)
+        {
+            splitIdx = Math.min(queryIdx, hashIdx);
+        }
+        else if (queryIdx >= 0)
+        {
+            splitIdx = queryIdx;
+        }
+        else if (hashIdx >= 0)
+        {
+            splitIdx = hashIdx;
+        }
+        String path = splitIdx >= 0 ? rest.substring(0, splitIdx) : rest;
+        String suffix = splitIdx >= 0 ? rest.substring(splitIdx) : "";
+
+        StringBuilder encodedPath = new StringBuilder(path.length() + 16);
+        int len = path.length();
+        for (int i = 0; i < len; i++)
+        {
+            char c = path.charAt(i);
+            if (c == '/' || isUnreservedOrSubDelim(c))
+            {
+                encodedPath.append(c);
+            }
+            else if (c == '%' && i + 2 < len && isHexDigit(path.charAt(i + 1)) && isHexDigit(path.charAt(i + 2)))
+            {
+                encodedPath.append(c).append(path.charAt(i + 1)).append(path.charAt(i + 2));
+                i += 2;
+            }
+            else
+            {
+                byte[] bytes = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
+                for (byte b : bytes)
+                {
+                    encodedPath.append('%');
+                    encodedPath.append(Character.toUpperCase(Character.forDigit((b >> 4) & 0xF, 16)));
+                    encodedPath.append(Character.toUpperCase(Character.forDigit(b & 0xF, 16)));
+                }
+            }
+        }
+        return authority + encodedPath + suffix;
+    }
+
+    private static boolean isUnreservedOrSubDelim(char c)
+    {
+        return (c >= 'A' && c <= 'Z')
+                || (c >= 'a' && c <= 'z')
+                || (c >= '0' && c <= '9')
+                || c == '-' || c == '.' || c == '_' || c == '~'
+                || c == '!' || c == '$' || c == '&' || c == '\''
+                || c == '(' || c == ')' || c == '*' || c == '+'
+                || c == ',' || c == ';' || c == '=' || c == ':' || c == '@';
+    }
+
+    private static boolean isHexDigit(char c)
+    {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    }
+
+    private static void writeLinkCell(Row row, int col, String url, CellStyle textStyle, CellStyle linkStyle, Workbook wb, String baseUrl)
     {
         Cell cell = row.createCell(col);
         if (StringUtils.isEmpty(url))
@@ -424,13 +563,23 @@ public class PrintLedgerExportServiceImpl implements IPrintLedgerExportService
             return;
         }
         String trimmed = url.trim();
-        String safeValue = sanitizeFormulaText(trimmed);
-        cell.setCellValue(safeValue);
+        String normalizedUrl = normalizeExportAttachmentUrl(trimmed, baseUrl);
+        if (normalizedUrl == null)
+        {
+            // 非法/未上传的本地导出相对路径（如 files/file_...），以纯文本明确提示，不伪造死链
+            cell.setCellValue(sanitizeFormulaText("未上传（仅本地路径：" + trimmed + "）"));
+            cell.setCellStyle(textStyle);
+            return;
+        }
+
+        String safeDisplay = sanitizeFormulaText(normalizedUrl);
+        String hyperlinkAddress = encodeUrlForHyperlink(normalizedUrl);
+        cell.setCellValue(safeDisplay);
         try
         {
             CreationHelper createHelper = wb.getCreationHelper();
             Hyperlink link = createHelper.createHyperlink(HyperlinkType.URL);
-            link.setAddress(trimmed);
+            link.setAddress(hyperlinkAddress);
             cell.setHyperlink(link);
             cell.setCellStyle(linkStyle);
         }

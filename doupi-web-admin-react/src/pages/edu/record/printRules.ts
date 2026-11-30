@@ -135,7 +135,9 @@ export function isLegacyExtraPaperRecord(record?: {
 /** 关联班级下拉中的特殊选项：全年级 */
 export const ALL_GRADE_CLASS_VALUE = '__ALL_GRADE__';
 export const ALL_GRADE_CLASS_LABEL = '全年级';
+export const PERSONAL_USAGE_LABEL = '个人用途';
 
+export type PrintUsageScope = 'personal' | 'class';
 export type ClassSelectionValue = number | string;
 
 export interface ClassOptionLike {
@@ -189,6 +191,9 @@ export function parseClassSelectionFromRecord(
   }
 
   const rawName = (record.className || '').trim();
+  if (rawName === PERSONAL_USAGE_LABEL) {
+    return [];
+  }
   if (rawName === ALL_GRADE_CLASS_LABEL || rawName.endsWith(ALL_GRADE_CLASS_LABEL)) {
     return [ALL_GRADE_CLASS_VALUE];
   }
@@ -281,6 +286,57 @@ export function resolveClassPayload(
     className: '',
     grade: fallbackGrade || '',
   };
+}
+
+/**
+ * 从已有记录、微信识别任务或草稿推导使用归属：
+ * - 显式保存过 usageScope 时优先复用
+ * - className === '个人用途' 返回 'personal'
+ * - 已包含有效班级/全年级信息返回 'class'
+ * - 未识别到任何归属时返回 undefined（表单要求在「个人用途」与「班级用途」中必选其一）
+ */
+export function inferUsageScopeFromRecord(
+  record: {
+    usageScope?: PrintUsageScope | string | null;
+    classIds?: ClassSelectionValue[] | null;
+    classId?: number | string | null;
+    className?: string | null;
+  } | null | undefined,
+  classList: ClassOptionLike[] = []
+): PrintUsageScope | undefined {
+  if (!record) return undefined;
+  if (record.usageScope === 'personal' || record.usageScope === 'class') {
+    return record.usageScope;
+  }
+  if ((record.className || '').trim() === PERSONAL_USAGE_LABEL) {
+    return 'personal';
+  }
+  const selectedClasses = parseClassSelectionFromRecord(record, classList);
+  if (selectedClasses.length > 0) {
+    return 'class';
+  }
+  return undefined;
+}
+
+/**
+ * 根据「个人用途 / 班级用途」与多选班级生成后端提交载荷：
+ * - 个人用途：classId = 0, className = '个人用途'（不依赖关联班级，且后端不会自动回填教师默认班）
+ * - 班级用途：按所选具体班级或全年级生成载荷
+ */
+export function resolveUsageClassPayload(
+  usageScope: PrintUsageScope | string | null | undefined,
+  selectedValues: ClassSelectionValue[] | ClassSelectionValue | null | undefined,
+  classList: ClassOptionLike[] = [],
+  fallbackGrade = ''
+): { classId: number | null; className: string; grade: string } {
+  if (usageScope === 'personal') {
+    return {
+      classId: 0,
+      className: PERSONAL_USAGE_LABEL,
+      grade: fallbackGrade || '',
+    };
+  }
+  return resolveClassPayload(selectedValues, classList, fallbackGrade);
 }
 
 /** 文印用途快捷选项对应的系统字典编码与默认兜底项 */
@@ -377,6 +433,14 @@ export function togglePurposeOrRemarkTag(currentText: string | null | undefined,
     return parts.join('，');
   }
   return [...parts, cleanTag].join('，');
+}
+
+/** 判断附件值是否为已上传的服务器链接或外部 URL（排除微信导出目录本地相对路径如 files/file_...） */
+export function isUploadedAttachmentUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/profile/');
 }
 
 /** 格式化模板与预览额外用纸只读展示文案 */

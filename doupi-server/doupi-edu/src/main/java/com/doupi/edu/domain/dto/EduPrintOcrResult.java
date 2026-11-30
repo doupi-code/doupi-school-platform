@@ -382,8 +382,10 @@ public class EduPrintOcrResult implements Serializable
         private String exportMediaUrl;
         public String getExportMediaUrl() { return exportMediaUrl; }
         public void setExportMediaUrl(String value) { this.exportMediaUrl = value; }
-        public String getAttachment() { return exportMediaUrl; }
-        public void setAttachment(String value) { this.exportMediaUrl = value; }
+        /** 已上传到服务器的附件地址（严禁与微信本地导出相对路径 exportMediaUrl 共用字段，防止前端误判已上传而跳过上传） */
+        private String attachment;
+        public String getAttachment() { return attachment; }
+        public void setAttachment(String value) { this.attachment = value; }
         private String attachmentRelativePath;
         public String getAttachmentRelativePath() { return attachmentRelativePath; }
         public void setAttachmentRelativePath(String value) { this.attachmentRelativePath = value; }

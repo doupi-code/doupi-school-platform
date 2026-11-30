@@ -909,17 +909,16 @@ const PrintLedgerReportPage: React.FC = () => {
               placeholder="搜索申请教师"
               allowClear
               showSearch
-              filterOption={(input, option: any) =>
-                (option?.children as unknown as string)?.toLowerCase().includes(input.toLowerCase())
+              optionFilterProp="label"
+              filterOption={(input, option) =>
+                String(option?.label ?? '').toLowerCase().includes(input.trim().toLowerCase())
               }
-              style={{ width: 140 }}
-            >
-              {teacherList.map((t) => (
-                <Option key={t.teacherId} value={t.teacherId}>
-                  {t.teacherName} ({t.subject || '通用'})
-                </Option>
-              ))}
-            </Select>
+              options={teacherList.map((t) => ({
+                value: t.teacherId,
+                label: `${t.teacherName} (${t.subject || '通用'})`,
+              }))}
+              style={{ width: 150 }}
+            />
           </Form.Item>
 
           <Form.Item name="status" label="台账状态" initialValue="">
@@ -1559,14 +1558,21 @@ const PrintLedgerReportPage: React.FC = () => {
                 )}
                 {selectedRecord.attachment && (
                   <Descriptions.Item label="原稿电子附件">
-                    <Button
-                      type="link"
-                      icon={<PaperClipOutlined />}
-                      href={selectedRecord.attachment}
-                      target="_blank"
-                    >
-                      下载/预览原稿电子档案
-                    </Button>
+                    {/^https?:\/\//i.test(String(selectedRecord.attachment).trim()) ||
+                    String(selectedRecord.attachment).trim().startsWith('/profile/') ? (
+                      <Button
+                        type="link"
+                        icon={<PaperClipOutlined />}
+                        href={String(selectedRecord.attachment).trim()}
+                        target="_blank"
+                      >
+                        下载/预览原稿电子档案
+                      </Button>
+                    ) : (
+                      <Text type="secondary">
+                        未上传至服务器（历史本地导出路径：{selectedRecord.attachment}）
+                      </Text>
+                    )}
                   </Descriptions.Item>
                 )}
               </Descriptions>

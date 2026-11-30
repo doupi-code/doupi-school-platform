@@ -119,6 +119,7 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
         {
             eduPrintRecord.setColorCategory("黑白");
         }
+        eduPrintRecord.setAttachment(normalizeAttachmentForStorage(eduPrintRecord.getAttachment()));
 
         if (eduPrintRecord.getPaperGoodsId() == null && StringUtils.isNotEmpty(eduPrintRecord.getPaperType()))
         {
@@ -583,6 +584,10 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
         }
 
         eduPrintRecord.setUpdateTime(DateUtils.getNowDate());
+        if (eduPrintRecord.getAttachment() != null)
+        {
+            eduPrintRecord.setAttachment(normalizeAttachmentForStorage(eduPrintRecord.getAttachment()));
+        }
         if (eduPrintRecord.getClassId() != null && eduPrintRecord.getClassId() > 0 && eduClassMapper != null && StringUtils.isEmpty(eduPrintRecord.getClassName()))
         {
             EduClass ec = eduClassMapper.selectEduClassByClassId(eduPrintRecord.getClassId());
@@ -931,5 +936,38 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
         vo.setMonthlyTrends(monthly != null ? monthly : java.util.Collections.emptyList());
 
         return vo;
+    }
+
+    /**
+     * 规范化入库附件地址：
+     * 1. 过滤微信导出目录本地相对路径（如 files/file_...），避免未上传的本地路径污染数据库；
+     * 2. 将历史 IP/HTTP 本站附件地址统一规范为 https://doupi.cloud/profile/...。
+     */
+    private static String normalizeAttachmentForStorage(String rawAttachment)
+    {
+        if (StringUtils.isEmpty(rawAttachment))
+        {
+            return rawAttachment;
+        }
+        String trimmed = rawAttachment.trim();
+        if (trimmed.isEmpty())
+        {
+            return "";
+        }
+        String lower = trimmed.toLowerCase();
+        if (lower.startsWith("http://doupi.cloud/profile/")
+                || lower.startsWith("http://www.doupi.cloud/profile/")
+                || lower.startsWith("http://101.43.58.160/profile/")
+                || lower.startsWith("https://101.43.58.160/profile/"))
+        {
+            int profileIdx = lower.indexOf("/profile/");
+            return "https://doupi.cloud" + trimmed.substring(profileIdx);
+        }
+        if (lower.startsWith("http://") || lower.startsWith("https://") || trimmed.startsWith("/profile/"))
+        {
+            return trimmed;
+        }
+        // 非 URL 的相对路径（如 files/file_...）不可对外访问，禁止写入附件字段
+        return "";
     }
 }
