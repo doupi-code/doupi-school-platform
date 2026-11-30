@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { getRouters } from '../api/login';
 import { RouteObject, Outlet } from 'react-router-dom';
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { Spin } from 'antd';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
 // Using a module glob import for all pages to allow dynamic component loading
 const modules = import.meta.glob('../pages/**/*.tsx');
@@ -53,7 +54,7 @@ const filterAsyncRouter = (asyncRouterMap: any[], isTop = true) => {
         route.element = <Outlet />;
       } else {
         const loader = resolveComponent(route.component);
-        const Component = lazy((loader as any) || (() => import('../pages/404.tsx')));
+        const Component = lazyWithRetry((loader as any) || (() => import('../pages/404.tsx')));
         route.element = (
           <Suspense fallback={<Spin size="large" style={{ display: 'block', margin: '100px auto' }} />}>
             <Component />

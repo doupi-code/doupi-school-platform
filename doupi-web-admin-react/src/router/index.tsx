@@ -2,23 +2,24 @@ import React, { Suspense } from 'react';
 import { RouteObject, useRoutes, Navigate } from 'react-router-dom';
 import { Spin } from 'antd';
 import BasicLayout from '../layouts/BasicLayout';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const Login = React.lazy(() => import('../pages/login'));
-const Dashboard = React.lazy(() => import('../pages/dashboard'));
-const NotFound = React.lazy(() => import('../pages/404'));
-const ScreenPage = React.lazy(() => import('../pages/screen'));
-const CelebrationScreen = React.lazy(() => import('../pages/screen/celebration'));
-const EduMaterialReport = React.lazy(() => import('../pages/edu/material/report'));
+const Login = lazyWithRetry(() => import('../pages/login'));
+const Dashboard = lazyWithRetry(() => import('../pages/dashboard'));
+const NotFound = lazyWithRetry(() => import('../pages/404'));
+const ScreenPage = lazyWithRetry(() => import('../pages/screen'));
+const CelebrationScreen = lazyWithRetry(() => import('../pages/screen/celebration'));
+const EduMaterialReport = lazyWithRetry(() => import('../pages/edu/material/report'));
 
-const CmsConfig = React.lazy(() => import('../pages/cms/config'));
-const CmsArticle = React.lazy(() => import('../pages/cms/article'));
-const CmsTeacher = React.lazy(() => import('../pages/cms/teacher'));
-const CmsFacility = React.lazy(() => import('../pages/cms/facility'));
-const CmsBanner = React.lazy(() => import('../pages/cms/banner'));
-const CmsFaq = React.lazy(() => import('../pages/cms/faq'));
-const CmsBuilder = React.lazy(() => import('../pages/cms/builder'));
-const CmsGlobal = React.lazy(() => import('../pages/cms/global'));
-const UserProfile = React.lazy(() => import('../pages/system/user/profile'));
+const CmsConfig = lazyWithRetry(() => import('../pages/cms/config'));
+const CmsArticle = lazyWithRetry(() => import('../pages/cms/article'));
+const CmsTeacher = lazyWithRetry(() => import('../pages/cms/teacher'));
+const CmsFacility = lazyWithRetry(() => import('../pages/cms/facility'));
+const CmsBanner = lazyWithRetry(() => import('../pages/cms/banner'));
+const CmsFaq = lazyWithRetry(() => import('../pages/cms/faq'));
+const CmsBuilder = lazyWithRetry(() => import('../pages/cms/builder'));
+const CmsGlobal = lazyWithRetry(() => import('../pages/cms/global'));
+const UserProfile = lazyWithRetry(() => import('../pages/system/user/profile'));
 
 export const constantRoutes: RouteObject[] = [
   {
