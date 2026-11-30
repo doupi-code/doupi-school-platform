@@ -1,5 +1,5 @@
--- 最新完整目标设计：131表 = 66张线上保留表 + 65张待新增设计表。
--- 更新2026-11-06；仅用于空库设计审阅，不是增量迁移或已上线证明。
+-- 最新完整目标设计：132表 = 66张历史基线保留表 + 66张规划表（其中3表已迁移）。
+-- 更新2026-11-13；仅用于空库设计审阅，不是增量迁移或已上线证明。
 -- 先创建全部表，后建外键；清重、映射和回填前提见结构差异文档。
 SET NAMES utf8mb4;
 
@@ -524,6 +524,10 @@ CREATE TABLE `doupi_recruit_appointment` (
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP() COMMENT '创建时间',
   `update_by` VARCHAR(64) COLLATE utf8mb4_unicode_ci DEFAULT '' COMMENT '更新者',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP() ON UPDATE CURRENT_TIMESTAMP() COMMENT '更新时间',
+  invitation_id BIGINT NULL COMMENT '真实扫码邀请来源，历史为空',
+  inviter_user_id BIGINT NULL COMMENT '邀请员工快照，不等于接待人',
+  INDEX idx_appointment_invitation(invitation_id),
+  INDEX idx_appointment_capacity(campus_id,visit_date,time_slot,status,appointment_id),
   PRIMARY KEY (`appointment_id`),
   UNIQUE `uk_appointment_no` (
     `appointment_no`
@@ -2270,6 +2274,20 @@ DEFAULT CHARACTER SET=utf8mb4
 COLLATE=utf8mb4_unicode_ci
 COMMENT='一次预约的当前班次，改期保留动作轨迹';
 
+CREATE TABLE recruit_invitation (
+  invitation_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '招生邀请记录',
+  staff_user_id BIGINT NOT NULL COMMENT '学校核实且有邀请权限的员工',
+  campus_id VARCHAR(32) NOT NULL COMMENT '仅适用于此校区',
+  invite_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '随机邀请值，不授予员工或接待权限',
+  status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE/REVOKED，过期另按时间判断',
+  expires_at DATETIME(3) NOT NULL COMMENT 'UTC失效时间',
+  created_at DATETIME(3) NOT NULL COMMENT 'UTC创建时间',
+  PRIMARY KEY (invitation_id),
+  UNIQUE KEY uk_recruit_invite_key (invite_key),
+  INDEX idx_recruit_invite_staff (staff_user_id,status,invitation_id),
+  CONSTRAINT ck_recruit_invite_status CHECK (status IN ('ACTIVE','REVOKED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='扫码预约来源；员工权限及范围独立校验';
+
 CREATE TABLE recruit_campus_scope (
   campus_id VARCHAR(32) NOT NULL COMMENT '既有校区字符串ID，不等于dept_id',
   dept_id BIGINT NOT NULL COMMENT '可办理该校区的学校部门；还须动作权限及数据范围',
@@ -3240,7 +3258,6 @@ ALTER TABLE `edu_exam_roster` ADD CONSTRAINT fk_er_student FOREIGN KEY (student_
 ALTER TABLE `edu_exam_score` ADD CONSTRAINT fk_score_roster FOREIGN KEY (roster_id) REFERENCES edu_exam_roster (roster_id) ON DELETE RESTRICT;
 ALTER TABLE `edu_exam_score` ADD CONSTRAINT fk_score_subject FOREIGN KEY (subject_id) REFERENCES edu_exam_subject (subject_id) ON DELETE RESTRICT;
 ALTER TABLE `edu_exam_subject` ADD CONSTRAINT fk_subject_exam FOREIGN KEY (exam_id) REFERENCES edu_exam (exam_id) ON DELETE RESTRICT;
-ALTER TABLE `edu_goods` ADD CONSTRAINT `fk_ref_022` FOREIGN KEY (`goods_id`) REFERENCES `edu_goods` (`goods_id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
 ALTER TABLE `edu_goods` ADD CONSTRAINT `fk_ref_023` FOREIGN KEY (`supplier_id`) REFERENCES `edu_supplier` (`supplier_id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
 ALTER TABLE `edu_goods_kit_item` ADD CONSTRAINT `fk_ref_090` FOREIGN KEY (`kit_id`) REFERENCES `edu_goods_kit` (`kit_id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
 ALTER TABLE `edu_goods_kit_item` ADD CONSTRAINT `fk_ref_091` FOREIGN KEY (`goods_id`) REFERENCES `edu_goods` (`goods_id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
@@ -3440,3 +3457,8 @@ ALTER TABLE `sys_user_post` ADD CONSTRAINT `fk_ref_097` FOREIGN KEY (`user_id`) 
 ALTER TABLE `sys_user_post` ADD CONSTRAINT `fk_ref_098` FOREIGN KEY (`post_id`) REFERENCES `sys_post` (`post_id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
 ALTER TABLE `sys_user_role` ADD CONSTRAINT `fk_ref_092` FOREIGN KEY (`user_id`) REFERENCES `sys_user` (`user_id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
 ALTER TABLE `sys_user_role` ADD CONSTRAINT `fk_ref_093` FOREIGN KEY (`role_id`) REFERENCES `sys_role` (`role_id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+ALTER TABLE recruit_invitation ADD CONSTRAINT fk_recruit_invite_staff FOREIGN KEY(staff_user_id) REFERENCES sys_user(user_id);
+ALTER TABLE recruit_invitation ADD CONSTRAINT fk_recruit_invite_campus FOREIGN KEY(campus_id) REFERENCES doupi_recruit_campus(campus_id);
+ALTER TABLE doupi_recruit_appointment ADD CONSTRAINT fk_recruit_invitation FOREIGN KEY(invitation_id) REFERENCES recruit_invitation(invitation_id);
+ALTER TABLE doupi_recruit_appointment ADD CONSTRAINT fk_recruit_inviter FOREIGN KEY(inviter_user_id) REFERENCES sys_user(user_id);

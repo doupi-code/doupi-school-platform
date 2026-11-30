@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.doupi.recruit.mapper.VisitorAppointmentMapper">
+    <select id="lockCampus" resultType="map">SELECT campus_id,campus_name FROM doupi_recruit_campus WHERE campus_id=#{id} AND published=1 FOR UPDATE</select>
+    <!-- Current locking read, not snapshot COUNT: rules/auth may already have established an RR snapshot.
+         visit_date includes legacy records that do not yet have visit_on. All creation paths must share the campus lock. -->
+    <select id="activeIds" resultType="long">
+        SELECT appointment_id FROM doupi_recruit_appointment
+        WHERE campus_id=#{campus} AND visit_date=#{date} AND time_slot=#{slot}
+          AND status IN ('PENDING','APPROVED','VERIFIED') ORDER BY appointment_id FOR UPDATE
+    </select>
+    <insert id="insert" useGeneratedKeys="true" keyProperty="appointment_id">
+        INSERT INTO doupi_recruit_appointment(appointment_no,visitor_identity_id,public_access_token_hash,openid,status,
+            parent_name,parent_phone,student_name,student_grade,campus_id,campus_name,visit_date,visit_on,time_slot,
+            check_in_code,source_channel,create_key,create_actor_key,payload_hash,remark,version,create_time,update_time,invitation_id,inviter_user_id)
+        VALUES (#{appointment_no},#{identity},#{proof_hash},#{openid},#{status},#{parentName},#{parentPhone},#{studentName},
+            #{studentGrade},#{campusId},#{campus_name},#{visitDate},#{visitDate},#{timeSlot},#{check_in_code,jdbcType=VARCHAR},
+            'WECHAT_MINI',#{key},#{actor},#{payload_hash},#{remark},0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),#{invitation_id},#{inviter_user_id})
+    </insert>
+    <sql id="columns">a.appointment_id,a.appointment_no,a.visitor_identity_id,a.public_access_token_hash,a.status,
+        a.student_name,a.student_grade,a.campus_id,a.campus_name,a.visit_date,a.time_slot,a.parent_phone,
+        a.check_in_code,a.version,u.nick_name AS assigned_teacher_name,
+        DATE_FORMAT(a.verify_time,'%Y-%m-%dT%H:%i:%sZ') AS verified_at</sql>
+    <select id="mine" resultType="map">
+        SELECT appointment_id,appointment_no,status,campus_name,visit_date,time_slot,version
+        FROM doupi_recruit_appointment WHERE visitor_identity_id=#{identity} ORDER BY appointment_id DESC LIMIT 100
+    </select>
+    <select id="owned" resultType="map">
+        SELECT <include refid="columns"/> FROM doupi_recruit_appointment a
+        LEFT JOIN sys_user u ON u.user_id=a.assigned_teacher_user_id
+        WHERE a.appointment_id=#{id} AND a.visitor_identity_id=#{identity}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <select id="byNumber" resultType="map">
+        SELECT <include refid="columns"/> FROM doupi_recruit_appointment a
+        LEFT JOIN sys_user u ON u.user_id=a.assigned_teacher_user_id
+        WHERE a.appointment_no=#{no} AND a.visitor_identity_id=#{identity}
+    </select>
+    <update id="cancel">
+        UPDATE doupi_recruit_appointment SET status='CANCELLED',check_in_code=NULL,audit_remark=#{reason},
+            version=version+1,update_time=UTC_TIMESTAMP(3)
+        WHERE appointment_id=#{id} AND visitor_identity_id=#{identity} AND version=#{version} AND status IN ('PENDING','APPROVED')
+    </update>
+    <insert id="audit">
+        INSERT INTO recruit_appointment_action(appointment_id,actor_identity_id,action_code,previous_status,next_status,remark,created_at)
+        VALUES (#{id},#{identity},#{action},#{before,jdbcType=VARCHAR},#{after},#{reason},UTC_TIMESTAMP(3))
+    </insert>
+    <insert id="notifyVisitor">
+        INSERT INTO recruit_notification(appointment_id,recipient_identity_id,title,content,created_at)
+        VALUES (#{id},#{identity},#{title},#{content},UTC_TIMESTAMP(3))
+    </insert>
+</mapper>

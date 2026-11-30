@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.doupi.recruit.mapper.RecruitLegacyWriteMapper">
+    <select id="lock" resultType="map">SELECT * FROM doupi_recruit_appointment WHERE appointment_id=#{id} FOR UPDATE</select>
+    <select id="idsByCode" resultType="long">SELECT appointment_id FROM doupi_recruit_appointment WHERE check_in_code=#{code} ORDER BY appointment_id LIMIT 2</select>
+    <select id="campusAllowed" resultType="int">
+        SELECT COUNT(*) FROM recruit_campus_scope WHERE campus_id=#{campus}
+        <choose><when test="departments != null and !departments.isEmpty()">AND dept_id IN
+            <foreach collection="departments" item="dept" open="(" separator="," close=")">#{dept}</foreach>
+        </when><otherwise>AND 1=0</otherwise></choose>
+    </select>
+    <update id="transition">
+        UPDATE doupi_recruit_appointment SET status=#{after},version=version+1,update_time=UTC_TIMESTAMP(3),audit_remark=#{reason}
+        <if test="action == 'CONFIRM'">,check_in_code=#{code},assigned_teacher_user_id=#{user},teacher_id=#{user},teacher_name=#{name}</if>
+        <if test="action == 'CANCEL'">,check_in_code=NULL</if>
+        <if test="action == 'VERIFY'">,verify_time=UTC_TIMESTAMP(3),verifier_user_id=#{user},verifier=#{name}</if>
+        WHERE appointment_id=#{id} AND version=#{version} AND status=#{before}
+    </update>
+    <insert id="audit">
+        INSERT INTO recruit_appointment_action(appointment_id,actor_user_id,action_code,previous_status,next_status,remark,created_at)
+        VALUES(#{id},#{user},#{action},#{before},#{after},#{reason},UTC_TIMESTAMP(3))
+    </insert>
+</mapper>

@@ -52,7 +52,7 @@ class MiniGatewayBoundaryTest
     }
 
     @Test
-    void v1PersonalActionsUseTheCurrentAccountAndReturnTheStandardEnvelope()
+    void v1RetiredPhoneLookupReturnsTheStandardGoneEnvelope()
     {
         WxActionHandlerRegistry registry = new WxActionHandlerRegistry();
         registry.registerHandlers(List.of(new AbstractWxActionHandler()
@@ -76,14 +76,13 @@ class MiniGatewayBoundaryTest
         DoupiWxDispatcherController controller = new DoupiWxDispatcherController(registry, sessions);
         var reply = controller.dispatchV1(Map.of("action", "appointment.queryByPhone", "payload",
                 Map.of("phone", "13800000001", "parentPhone", "13800000001", "openid", "forged", "_userId", 1)));
-        assertEquals(200, reply.getStatusCode().value());
+        assertEquals(410, reply.getStatusCode().value());
         var envelope = reply.getBody();
         assertNotNull(envelope);
-        assertEquals(0, envelope.code());
+        assertEquals(410, envelope.code());
         assertNotNull(envelope.traceId());
         assertFalse(envelope.replayed());
-        assertEquals(Map.of("phone", "13800000042", "parentPhone", "13800000042",
-                "_current_action", "appointment.queryByPhone"), envelope.data());
+        org.junit.jupiter.api.Assertions.assertNull(envelope.data());
         assertEquals(403, controller.dispatchV1(Map.of("action", "appointment.adminCancel")).getStatusCode().value());
     }
 }

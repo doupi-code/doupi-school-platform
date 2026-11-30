@@ -4,7 +4,7 @@
 
 进度与完成记录：以[根开发计划的唯一状态主表](../../开发计划.md#mini-04)为准；本节复选框只记录模块内任务，不另建模块状态。全部验收通过后，须在主表填写完成日期（YYYY-MM-DD）和可核查的验收证据链接，再勾选模块。已有基础、文档整理或参考验证均不代表业务验收完成。
 
-实施路径与公共约定：下列路径是待实施文件或第5节已内嵌代码的逻辑位置；公共Java组件、认证及命令边界见[公共契约](../00-shared/公共契约.md)。本轮不创建独立工程或实现源码。
+实施状态以根计划为准。2026-11-13 已在现有工程实现；以下第5节指向实际源码，历史 planref 示例不再作为本模块实现。公共认证及命令边界见[公共契约](../00-shared/公共契约.md)。
 
 **P0，3个工作日。** 一名单人Java开发者结合AI承担后端、客户端、联调与自测，不假定独立前端或QA团队。工期包括正常联调与人工场景检查，不含等待微信平台审核。App交付保持P1。
 
@@ -12,12 +12,12 @@
 
 文件路径与任务：
 
-- [ ] `backend/src/main/java/com/doupi/planref/recruit/{RecruitController,RecruitService,RecruitRepository,BookingPolicy}.java`：预约规则、创建、本人查询、取消与轨迹。
-- [ ] `backend/src/main/java/com/doupi/planref/auth/ExternalCommands.java`：无office_request根的独立事务幂等。
-- [ ] `doupi-miniApp/pages/appointment/`、我的预约、详情：原生表单与状态文案；取消前显示原预约信息。
-- [ ] 将实际预约表单接入 `doupi-miniApp/utils/http.js` 的命令重试能力，切换旧 `appointment.create` 直插路径。模拟服务端已提交但响应丢失，重试返回同一预约 ID，预约、容量和审计各只写一次。
-- [ ] 切换旧小程序本人查询、详情与取消动作，按当前核验身份和预约归属授权。员工在个人资料中改手机号后，不能借此读取或取消该号码对应的他人预约。
-- [ ] `miniapp/lib/http.js`、`pages/home/index.{js,wxml}`：密码学随机凭证、待重试命令本地持久化、同键重试。
+- 预约事务：现有 recruit 工程中的 VisitorAppointmentService、VisitorAppointmentMapper；复用 MiniIdentityMapper 幂等命令和 MiniSessionService 真实身份。
+- 招生邀请：RecruitInvitationService、RecruitInvitationMapper 和原 `pages/admin/teacher-qrcode/`，不再调用缺失的 teacher.getInvitePayload。
+- 页面：`pages/appointment/`、`appointment-list/`、`appointment-detail/`，复用 `utils/http.js`、`booking.js`、`invitation.js`；我的预约可继续原请求。
+- 旧公开创建、手机号查询、详情与取消返回 410；旧员工状态处理通过 RecruitLegacyWriteService 校验动作权限、校区/接待人范围、根锁及版本。旧通用创建和删除拒绝；MINI-05 补专用办理界面。
+
+**2026-11-13 用户确认：仍须扫码才能预约。** 家长从小程序首页扫描招生老师的二维码后进入表单，服务端核对32位随机邀请值、校区、有效期、员工状态、邀请权限和当前校区范围。码只记录 invitation_id/inviter_user_id，不把邀请人自动变成接待人。旧无服务端事实的8位码须由学校重新生成。老师码有效30天，更新立即撤销旧码；已经成功的原请求可重放当前结果，不重新校验旧码期限。
 
 依赖：MINI-01/02认证、MINI-03公开校区/规则；sys_external_identity、doupi_recruit_appointment目标增量字段；招生后台与MINI-05共用状态。
 
@@ -29,7 +29,7 @@
 
 | 接口名称 | 请求方式 | 路径 | 请求参数(字段名/类型/必填/含义) | 返回参数(字段名/类型/含义) | 权限要求 |
 |---|---|---|---|---|---|
-| 提交访校预约 | POST | `/api/v1/public/appointments` | Authorization:string／是／原受控identity会话；Idempotency-Key:string(8..64)／是；parentName:string(1..64)／是／联系人；parentPhone:string(11..16)／是／加号可选、11..15位数字；studentName:string(1..64)／是；studentGrade:string(1..64)／是；campusId:string(1..32)／是／公开校区ID；visitDate:string YYYY-MM-DD／是／上海日历日期；timeSlot:string(1..64)／是／开放时段名；querySecret:base64url string(43..128)／是／至少32字节密码学随机凭证；remark:string(0..500)／否／咨询需求 | HTTP201；appointmentId:string（预约ID）；appointmentNo:string（预约编号）；status:string（PENDING待确认/APPROVED已确认/CANCELLED已取消/VERIFIED已到校）；studentName/studentGrade:string（学生姓名/意向年级）；campusId/campusName:string（校区ID/名称）；visitDate:string YYYY-MM-DD（访校日期）；timeSlot:string（访校时段）；parentPhoneMasked:string（脱敏联系电话）；assignedTeacherName:string或null（已分配接待人姓名）；verifiedAt:string ISO8601或null（真实到校时间）；version:int>=0（并发版本）；checkInCode:string或null（仅本人APPROVED时的有效到校凭证） | 已认证外部identity；来源按provider由服务端写WECHAT_MINI或PUBLIC_WEB |
+| 提交访校预约 | POST | `/api/v1/public/appointments` | Authorization:string／是／原受控identity会话；Idempotency-Key:string(8..64)／是；parentName:string(1..64)／是／联系人；parentPhone:string(11..16)／是／加号可选、11..15位数字；studentName:string(1..64)／是；studentGrade:string(1..64)／是；campusId:string(1..32)／是／公开校区ID；visitDate:string YYYY-MM-DD／是／上海日历日期；timeSlot:string(1..64)／是／开放时段名；querySecret:base64url string(43..128)／是／至少32字节密码学随机凭证；remark:string(0..500)／否／咨询需求；inviteKey:string(32)／是／扫码所得有效邀请 | HTTP201；appointmentId:string（预约ID）；appointmentNo:string（预约编号）；status:string（PENDING待确认/APPROVED已确认/CANCELLED已取消/VERIFIED已到校）；studentName/studentGrade:string（学生姓名/意向年级）；campusId/campusName:string（校区ID/名称）；visitDate:string YYYY-MM-DD（访校日期）；timeSlot:string（访校时段）；parentPhoneMasked:string（脱敏联系电话）；assignedTeacherName:string或null（已分配接待人姓名）；verifiedAt:string ISO8601或null（真实到校时间）；version:int>=0（并发版本）；checkInCode:string或null（仅本人APPROVED时的有效到校凭证） | 已认证外部identity；本期仅真实微信identity；来源由服务端固定写WECHAT_MINI；Web受控访客会话留待WEB-02 |
 | 本人预约列表 | GET | `/api/v1/visitor/appointments` | Authorization:string／是；无body | items:object[]（最近100笔本人预约，每项appointmentId:string预约ID、appointmentNo:string编号、status:string当前状态、campusName:string校区名、visitDate:string YYYY-MM-DD日期、timeSlot:string时段、version:int并发版本） | identity本人 |
 | 本人预约详情 | GET | `/api/v1/visitor/appointments/{id}` | Authorization:string／是；id:long>0路径／是 | appointmentId:string（预约ID）；appointmentNo:string（预约编号）；status:string（PENDING待确认/APPROVED已确认/CANCELLED已取消/VERIFIED已到校）；studentName/studentGrade:string（学生姓名/意向年级）；campusId/campusName:string（校区ID/名称）；visitDate:string YYYY-MM-DD（访校日期）；timeSlot:string（访校时段）；parentPhoneMasked:string（脱敏联系电话）；assignedTeacherName:string或null（已分配接待人姓名）；verifiedAt:string ISO8601或null（真实到校时间）；version:int>=0（并发版本）；checkInCode:string或null（仅本人APPROVED时的有效到校凭证） | 原identity本人；员工若同时为该家长也仅查自己 |
 | 凭证查询本人预约 | POST | `/api/v1/public/appointments/query` | Authorization:string／是；appointmentNo:string(1..32)／是；querySecret:base64url string(43..128)／是 | appointmentId:string（预约ID）；appointmentNo:string（预约编号）；status:string（PENDING待确认/APPROVED已确认/CANCELLED已取消/VERIFIED已到校）；studentName/studentGrade:string（学生姓名/意向年级）；campusId/campusName:string（校区ID/名称）；visitDate:string YYYY-MM-DD（访校日期）；timeSlot:string（访校时段）；parentPhoneMasked:string（脱敏联系电话）；assignedTeacherName:string或null（已分配接待人姓名）；verifiedAt:string ISO8601或null（真实到校时间）；version:int>=0（并发版本）；checkInCode:string或null（仅本人APPROVED时的有效到校凭证） | 原identity+预约号+秘密凭证共同核验；仅手机号无效 |
@@ -37,11 +37,14 @@
 
 
 
+| 本人招生邀请 | GET | `/api/v1/staff/appointment-invitation` | 员工Bearer会话 | invitationId/campusId/inviteKey/status/expiresAt；无有效码返回空对象 | recruit:appointment:invite；只读本人 |
+| 生成或更新招生邀请 | POST | `/api/v1/staff/appointment-invitation` | Idempotency-Key；campusId:string(1..32) | 同上；replayed真实反映原请求重放 | 真实员工、invite权限及校区数据范围；不自动授权角色 |
+
 ## 3. 数据流转细节
 
 | 接口 | 请求／认证来源 → 数据库明确字段 → 返回 | 事务、缓存与一致性 |
 |---|---|---| 
-| 创建 | parent/student字段→appointment.parent_name/parent_phone/student_name/student_grade；campusId→campus_id/campus_name快照；visitDate→visit_date/visit_on；timeSlot→time_slot；querySecret SHA256→public_access_token_hash；认证→visitor_identity_id/openid/source_channel/create_actor_key；key/hash→create_key/payload_hash；remark→remark；服务端生成appointment_no/status/check_in_code/version/create_time→返回预约视图 | 固定APPOINTMENT_CREATE，IDENTITY作用域，channel_idempotency先占键；锁published校区行再统计同campus/visit_on/time_slot有效预约，检查配额；预约、CREATE轨迹、站内通知、HTTP201归档同事务。任何失败全回滚，缓存不分配名额 |
+| 创建 | parent/student字段→appointment.parent_name/parent_phone/student_name/student_grade；campusId→campus_id/campus_name快照；visitDate→visit_date/visit_on；timeSlot→time_slot；querySecret SHA256→public_access_token_hash；认证→visitor_identity_id/openid/source_channel/create_actor_key；key/hash→create_key/payload_hash；remark→remark；服务端生成appointment_no/status/check_in_code/version/create_time→返回预约视图 | 固定APPOINTMENT_CREATE，IDENTITY作用域，channel_idempotency先占键；核对当前有效邀请后锁published校区行；用当前锁定读 SELECT appointment_id FOR UPDATE 统计同campus/visit_date/time_slot有效预约（包含历史记录，避免 RR 快照漏计），检查配额；预约、CREATE轨迹、站内通知、HTTP201归档同事务。任何失败全回滚，缓存不分配名额 |
 | 本人列表 | actor.identityId→appointment.visitor_identity_id WHERE条件；读取appointment_id/no/status/campus_name/visit_date/time_slot/version→items，ID转字符串 | DB按归属过滤后ORDER/LIMIT；不按手机号或客户端openid查单，不返未脱敏联系信息 |
 | 本人详情 | 路径id→appointment_id；actor.identityId=visitor_identity_id→view；仅APPROVED返回check_in_code | 查不到和非本人均404；无缓存，后台更正立即可见 |
 | 证明查询 | appointmentNo→appointment_no；当前identity对visitor_identity_id；querySecret恒时比对public_access_token_hash→view | 只读；证明永不进URL、日志或响应；Redis限制查询错误尝试，未匹配返回相同404 |
@@ -49,7 +52,7 @@
 
 ## 4. 数据库补充设计
 
-以下完整单表DDL与[最新目标结构](../../database/target/schema.sql)一致；[线上基线](../../database/baseline/production-2026-11-05.sql)仅表示已存在结构。新增字段、索引、约束及表仍待开发，历史数据前提见[结构差异](../../docs/engineering/05-数据库结构差异.md)。完整空库脚本按先表后外键执行依赖排序，本文不作为正式库迁移脚本。
+以下完整单表DDL与[最新目标结构](../../database/target/schema.sql)一致；[线上基线](../../database/baseline/production-2026-11-05.sql)仅表示已存在结构。正式身份增量已执行；本模块新增字段、表和索引已在隔离 MySQL 演练，正式库待发布窗口执行。历史数据前提见[结构差异](../../docs/engineering/05-数据库结构差异.md)。完整空库脚本按先表后外键执行依赖排序，本文不作为正式库迁移脚本。
 
 **doupi_recruit_appointment**
 
@@ -80,6 +83,10 @@ CREATE TABLE `doupi_recruit_appointment` (
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP() COMMENT '创建时间',
   `update_by` VARCHAR(64) COLLATE utf8mb4_unicode_ci DEFAULT '' COMMENT '更新者',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP() ON UPDATE CURRENT_TIMESTAMP() COMMENT '更新时间',
+  invitation_id BIGINT NULL COMMENT '真实扫码邀请来源，历史为空',
+  inviter_user_id BIGINT NULL COMMENT '邀请员工快照，不等于接待人',
+  INDEX idx_appointment_invitation(invitation_id),
+  INDEX idx_appointment_capacity(campus_id,visit_date,time_slot,status,appointment_id),
   PRIMARY KEY (`appointment_id`),
   UNIQUE `uk_appointment_no` (
     `appointment_no`
@@ -107,16 +114,7 @@ CREATE TABLE `doupi_recruit_appointment` (
   INDEX `idx_appointment_visitor` (`visitor_identity_id`, `appointment_id`),
   INDEX `idx_appointment_teacher` (`assigned_teacher_user_id`, `status`, `visit_on`),
   INDEX `idx_appointment_owner` (`openid`, `appointment_id`),
-  INDEX `idx_appointment_code` (`campus_id`, `check_in_code`, `status`),
-  CONSTRAINT `fk_ref_083` FOREIGN KEY (`assigned_teacher_user_id`) REFERENCES `sys_user` (
-    `user_id`
-  ) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT `fk_ref_084` FOREIGN KEY (`verifier_user_id`) REFERENCES `sys_user` (
-    `user_id`
-  ) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT `fk_ref_100` FOREIGN KEY (`visitor_identity_id`) REFERENCES `sys_external_identity` (
-    `identity_id`
-  ) ON DELETE RESTRICT ON UPDATE RESTRICT
+  INDEX `idx_appointment_code` (`campus_id`, `check_in_code`, `status`)
 )
 ENGINE=InnoDB
 DEFAULT CHARACTER SET=utf8mb4
@@ -348,430 +346,57 @@ COLLATE=utf8mb4_unicode_ci
 COMMENT='招生访客站内通知；未接真实微信发送不记录已发送';
 ```
 
+**recruit_invitation**
+
+```sql
+CREATE TABLE recruit_invitation (
+  invitation_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '招生邀请记录',
+  staff_user_id BIGINT NOT NULL COMMENT '学校核实且有邀请权限的员工',
+  campus_id VARCHAR(32) NOT NULL COMMENT '仅适用于此校区',
+  invite_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '随机邀请值，不授予员工或接待权限',
+  status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE/REVOKED，过期另按时间判断',
+  expires_at DATETIME(3) NOT NULL COMMENT 'UTC失效时间',
+  created_at DATETIME(3) NOT NULL COMMENT 'UTC创建时间',
+  PRIMARY KEY (invitation_id),
+  UNIQUE KEY uk_recruit_invite_key (invite_key),
+  INDEX idx_recruit_invite_staff (staff_user_id,status,invitation_id),
+  CONSTRAINT ck_recruit_invite_status CHECK (status IN ('ACTIVE','REVOKED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='扫码预约来源；员工权限及范围独立校验';
+```
+
+**recruit_campus_scope**
+
+```sql
+CREATE TABLE recruit_campus_scope (
+  campus_id VARCHAR(32) NOT NULL COMMENT '既有校区字符串ID，不等于dept_id',
+  dept_id BIGINT NOT NULL COMMENT '可办理该校区的学校部门；还须动作权限及数据范围',
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT 'UTC授权配置时间',
+  PRIMARY KEY (campus_id, dept_id),
+  INDEX idx_recruit_scope_dept (dept_id, campus_id)   COMMENT '按有效员工部门范围查询校区预约'
+)
+ENGINE=InnoDB
+DEFAULT CHARACTER SET=utf8mb4
+COLLATE=utf8mb4_unicode_ci
+COMMENT='招生校区与学校部门授权映射，不将校区ID强转数字';
+```
+
 ## 5. 代码实现骨架
 
-下列完整分层代码属于Java17／Spring Boot4.0.3／MyBatis4.0.1文档内骨架。公共Db、Inputs、Json、Actors、ApiReply等按[公共契约](../00-shared/公共契约.md)运行；客户端使用同一接口与状态，不维护第二份业务真相。代码明确处理外部渠道未接入和业务失败。
-
-
-
-**backend/src/main/java/com/doupi/planref/recruit/RecruitController.java**
-
-```java
-package com.doupi.planref.recruit;
-
-import com.doupi.planref.*;
-import java.util.Map;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
-@RestController
-@RequestMapping("/api/v1")
-public class RecruitController {
-    private final RecruitService service;
-    public RecruitController(RecruitService service) {this.service=service;}
-    @GetMapping("/public/appointment-rules") public ResponseEntity<Map<String,Object>> rules(){return ApiReply.of(service.rules(),200);}
-    @PostMapping("/public/appointments") public ResponseEntity<Map<String,Object>> create(@RequestBody Map<String,Object> b,@RequestHeader("Idempotency-Key") String key){return ApiReply.of(service.create(b,key),201);}
-    @PostMapping("/public/appointments/query") public ResponseEntity<Map<String,Object>> query(@RequestBody Map<String,Object> b){return ApiReply.of(service.query(b),200);}
-    @GetMapping("/visitor/appointments") public ResponseEntity<Map<String,Object>> mine(){return ApiReply.of(service.mine(),200);}
-    @GetMapping("/visitor/appointments/{id}") public ResponseEntity<Map<String,Object>> detail(@PathVariable long id){return ApiReply.of(service.mineDetail(id),200);}
-    @GetMapping("/staff/appointments/{id}") public ResponseEntity<Map<String,Object>> staffDetail(@PathVariable long id){return ApiReply.of(service.staffDetail(id),200);}
-    @PostMapping("/public/appointments/{id}/cancel") public ResponseEntity<Map<String,Object>> cancel(@PathVariable long id,@RequestBody Map<String,Object> b,@RequestHeader("Idempotency-Key") String key){return ApiReply.of(service.cancel(id,b,key),200);}
-    @GetMapping("/staff/appointments") public ResponseEntity<Map<String,Object>> staff(){return ApiReply.of(service.staffList(),200);}
-    @PostMapping("/staff/appointments/{id}/{action:confirm|verify|remark}") public ResponseEntity<Map<String,Object>> action(@PathVariable long id,@PathVariable String action,@RequestBody Map<String,Object> b,@RequestHeader("Idempotency-Key") String key){return ApiReply.of(service.staffAction(id,action,b,key),200);}
-}
-```
-
-**backend/src/main/java/com/doupi/planref/recruit/RecruitService.java**
+- Controller：[MiniPublicController](../../doupi-server/doupi-recruit/src/main/java/com/doupi/recruit/controller/MiniPublicController.java) 解析请求/原命令键、真实会话限流、统一错误和 no-store 响应。
+- Service：[VisitorAppointmentService](../../doupi-server/doupi-recruit/src/main/java/com/doupi/recruit/service/VisitorAppointmentService.java) 用 MySQL 事务封装命令、预约、轨迹和站内通知；[RecruitInvitationService](../../doupi-server/doupi-recruit/src/main/java/com/doupi/recruit/service/RecruitInvitationService.java) 校验学校员工和当前校区范围。
+- Mapper：[VisitorAppointmentMapper.xml](../../doupi-server/doupi-recruit/src/main/resources/mapper/recruit/VisitorAppointmentMapper.xml)、[RecruitInvitationMapper.xml](../../doupi-server/doupi-recruit/src/main/resources/mapper/recruit/RecruitInvitationMapper.xml)，固定参数绑定；没有动态SQL字符串入口。
+- 旧员工兼容：[RecruitLegacyWriteService](../../doupi-server/doupi-recruit/src/main/java/com/doupi/recruit/service/RecruitLegacyWriteService.java)。确认/取消/当日核销/备注受状态和范围校验；禁止任意改身份、校区、日期、凭证和归属。列表在SQL中按范围过滤后分页，统计同范围。
 
 ```java
-package com.doupi.planref.recruit;
-
-import com.doupi.planref.*;
-import com.doupi.planref.auth.*;
-import java.time.*;
-import java.time.format.DateTimeParseException;
-import java.util.*;
-import org.springframework.stereotype.Service;
-
-@Service
-public class RecruitService {
-    private final Db db;private final RecruitRepository repo;private final ExternalCommands commands;private final AuthRepository auth;
-    public RecruitService(Db db,RecruitRepository repo,ExternalCommands commands,AuthRepository auth) {this.db=db;this.repo=repo;this.commands=commands;this.auth=auth;}
-    public Map<String,Object> rules() {
-        Map<String,Object> basic=db.one("SELECT config_value FROM doupi_recruit_config WHERE config_key='basic_config'",Map.of());
-        Map<String,Object> slots=db.one("SELECT config_value FROM doupi_recruit_config WHERE config_key='time_slots'",Map.of());
-        if(basic.isEmpty()||slots.isEmpty()) throw new Problem(503,"BOOKING_RULES_NOT_CONFIGURED","School booking rules are not configured");
-        try {
-            Map<String,Object> b=Json.readMap(basic.get("config_value").toString());
-            long days=Inputs.positive(b,"openDaysAhead");
-            if(days>60||!b.containsKey("needAudit")) throw Problem.bad("Invalid booking rules");
-            List<Map<String,Object>> list=Inputs.list(Json.readMap("{\"slots\":"+slots.get("config_value")+"}"),"slots");
-            if(list.isEmpty()) throw Problem.bad("No available booking slots");
-            Set<String> names=new HashSet<>();
-            for(Map<String,Object> s:list) {String name=Inputs.text(s,"name",1,64);if(!names.add(name)) throw Problem.bad("Duplicate slot");Inputs.positive(s,"maxQuota");}
-            return P.of("openDaysAhead",days,"needAudit",Inputs.bool(b,"needAudit",true),"timeSlots",list);
-        } catch(RuntimeException ex) {throw new Problem(503,"BOOKING_RULES_INVALID","School booking rules require correction");}
-    }
-    public Map<String,Object> create(Map<String,Object> b,String key) {
-        Actor a=Actors.current();if(a.identityId()<=0) throw Problem.forbidden("Controlled visitor session required");
-        String student=Inputs.text(b,"studentName",1,64),parent=Inputs.text(b,"parentName",1,64),phone=Inputs.text(b,"parentPhone",11,16);
-        if(!phone.matches("\\+?[0-9]{11,15}")) throw Problem.bad("Invalid contact phone");
-        String campus=Inputs.text(b,"campusId",1,32),grade=Inputs.text(b,"studentGrade",1,64),slot=Inputs.text(b,"timeSlot",1,64),date=Inputs.text(b,"visitDate",10,10);
-        String proof=proof(b),remark=Inputs.optionalText(b,"remark",500); LocalDate visit;
-        try {visit=LocalDate.parse(date);} catch(DateTimeParseException ex) {throw Problem.bad("Invalid visit date");}
-        LocalDate today=LocalDate.now(ZoneId.of("Asia/Shanghai"));
-        return commands.run("IDENTITY:"+a.identityId(),"APPOINTMENT_CREATE",key,b,201,()->{
-            Map<String,Object> r=rules();
-            if(visit.isBefore(today)||visit.isAfter(today.plusDays(Inputs.number(r.get("openDaysAhead"))))) throw Problem.bad("Date outside booking window");
-            long quota=0;
-            for(Map<String,Object> s:Inputs.list(r,"timeSlots")) if(slot.equals(s.get("name"))) quota=Inputs.positive(s,"maxQuota");
-            if(quota==0) throw Problem.bad("Slot is not open");
-            Map<String,Object> c=db.required("SELECT campus_id,campus_name FROM doupi_recruit_campus WHERE campus_id=#{p.campus} AND published=1 FOR UPDATE",P.of("campus",campus));
-            Map<String,Object> count=db.required("SELECT COUNT(*) AS used_count FROM doupi_recruit_appointment WHERE campus_id=#{p.campus} AND visit_on=#{p.date} AND time_slot=#{p.slot} AND status IN ('PENDING','APPROVED','VERIFIED')",P.of("campus",campus,"date",date,"slot",slot));
-            if(Inputs.number(count.get("used_count"))>=quota) throw Problem.conflict("Booking slot is full");
-            Map<String,Object> identity=auth.identity(a.identityId(),false);
-            String status=Inputs.bool(r,"needAudit",true)?"PENDING":"APPROVED";
-            String no="A"+UUID.randomUUID().toString().replace("-","").substring(0,28);
-            String code="APPROVED".equals(status)?UUID.randomUUID().toString().replace("-",""):null;
-            Map<String,Object> p=P.of("no",no,"identity",a.identityId(),"hash",ExternalCommands.sha256(proof),"openid","WECHAT".equals(identity.get("provider"))?identity.get("subject_id"):null,
-                "status",status,"parent",parent,"phone",phone,"student",student,"grade",grade,"campus",campus,"campusName",c.get("campus_name"),"date",date,"slot",slot,"code",code,
-                "channel","WECHAT".equals(identity.get("provider"))?"WECHAT_MINI":"PUBLIC_WEB","key",key,"actor","IDENTITY:"+a.identityId(),"payloadHash",Json.hash(b),"remark",remark);
-            long id=db.insert("INSERT INTO doupi_recruit_appointment(appointment_no,visitor_identity_id,public_access_token_hash,openid,status,parent_name,parent_phone,student_name,student_grade,campus_id,campus_name,visit_date,visit_on,time_slot,check_in_code,source_channel,create_key,create_actor_key,payload_hash,remark,version,create_time) "
-                + "VALUES(#{p.no},#{p.identity},#{p.hash},#{p.openid},#{p.status},#{p.parent},#{p.phone},#{p.student},#{p.grade},#{p.campus},#{p.campusName},#{p.date},#{p.date},#{p.slot},#{p.code},#{p.channel},#{p.key},#{p.actor},#{p.payloadHash},#{p.remark},0,CURRENT_TIMESTAMP(3))",p);
-            repo.audit(id,a,"CREATE",null,status,"Visitor created appointment");
-            Map<String,Object> row=repo.appointment(id,false);repo.notifyVisitor(row,"预约已登记","请在本人预约中查询确认状态，未确认前不承诺接待。");
-            return repo.view(row,false);
-        });
-    }
-    private String proof(Map<String,Object> b) {
-        String s=Inputs.text(b,"querySecret",43,128);
-        if(!s.matches("[A-Za-z0-9_-]{43,128}")) throw Problem.bad("Query proof must be cryptographically generated base64url");
-        return s;
-    }
-    private void owner(Map<String,Object> row,Map<String,Object> b) {
-        Actor actor=Actors.current();
-        if(actor.identityId()<=0 || row.get("visitor_identity_id")==null || Inputs.number(row.get("visitor_identity_id"))!=actor.identityId()) throw new Problem(404,"APPOINTMENT_NOT_FOUND","Appointment or access proof is invalid");
-        String no=Inputs.text(b,"appointmentNo",1,32),secret=proof(b);
-        if(!no.equals(row.get("appointment_no"))||!ExternalCommands.matches(secret,String.valueOf(row.get("public_access_token_hash"))))
-            throw new Problem(404,"APPOINTMENT_NOT_FOUND","Appointment or access proof is invalid");
-    }
-    public Map<String,Object> query(Map<String,Object> b) {
-        String no=Inputs.text(b,"appointmentNo",1,32);proof(b);
-        Map<String,Object> row=db.one("SELECT * FROM doupi_recruit_appointment WHERE appointment_no=#{p.no}",P.of("no",no));
-        if(row.isEmpty()) throw new Problem(404,"APPOINTMENT_NOT_FOUND","Appointment or access proof is invalid");
-        owner(row,b);return repo.view(row,false);
-    }
-    public Map<String,Object> mine() {
-        Actor a=Actors.current();if(a.identityId()<=0) throw Problem.forbidden("Visitor identity required");
-        List<Map<String,Object>> items=db.list("SELECT appointment_id,appointment_no,status,campus_name,visit_date,time_slot,version FROM doupi_recruit_appointment WHERE visitor_identity_id=#{p.id} ORDER BY appointment_id DESC LIMIT 100",P.of("id",a.identityId()));
-        List<Map<String,Object>> out=new ArrayList<>();
-        for(Map<String,Object> row:items) out.add(P.of("appointmentId",String.valueOf(row.get("appointment_id")),"appointmentNo",row.get("appointment_no"),"status",row.get("status"),"campusName",row.get("campus_name"),"visitDate",row.get("visit_date"),"timeSlot",row.get("time_slot"),"version",row.get("version")));
-        return P.of("items",out);
-    }
-    public Map<String,Object> mineDetail(long id) {
-        Actor a=Actors.current();Map<String,Object> row=repo.appointment(id,false);
-        if(a.identityId()<=0 || row.get("visitor_identity_id")==null || Inputs.number(row.get("visitor_identity_id"))!=a.identityId()) throw Problem.notFound("Appointment not found");
-        return repo.view(row,false);
-    }
-    public Map<String,Object> staffDetail(long id) {
-        Actor a=Actors.current();a.require("recruit:appointment:query");Map<String,Object> row=repo.appointment(id,false);repo.staffScope(a,row);return repo.view(row,true);
-    }
-    public Map<String,Object> cancel(long id,Map<String,Object> b,String key) {
-        Map<String,Object> prior=repo.appointment(id,false);owner(prior,b);
-        String reason=Inputs.text(b,"reason",1,500);
-        return commands.run("IDENTITY:"+Actors.current().identityId(),"APPOINTMENT_CANCEL",key,P.of("appointmentId",id,"body",b),200,()->{
-            Map<String,Object> row=repo.appointment(id,true);owner(row,b);
-            if("CANCELLED".equals(row.get("status"))) return repo.view(row,false);
-            requireVersion(row,b);
-            if(!BookingPolicy.canCancel(String.valueOf(row.get("status")))) throw Problem.conflict("Checked-in appointment cannot be cancelled");
-            db.write("UPDATE doupi_recruit_appointment SET status='CANCELLED',audit_remark=#{p.reason},check_in_code=NULL,version=version+1,update_time=CURRENT_TIMESTAMP(3) WHERE appointment_id=#{p.id}",P.of("id",id,"reason",reason));
-            Actor a=Actors.current();repo.audit(id,a,"CANCEL",String.valueOf(row.get("status")),"CANCELLED",reason);
-            repo.notifyVisitor(row,"预约已取消","本预约已取消，原到校凭证不再有效。");return repo.view(repo.appointment(id,false),false);
-        });
-    }
-    private void requireVersion(Map<String,Object> row,Map<String,Object> b) {
-        if(Inputs.nonNegative(b,"expectedVersion")!=Inputs.number(row.get("version"))) throw Problem.conflict("Appointment changed; refresh first");
-    }
-    public Map<String,Object> staffList() {
-        Actor a=Actors.current();a.requireStaff();a.require("recruit:appointment:query");
-        Map<String,Object> p=P.of("user",a.userId());
-        List<String> placeholders=new ArrayList<>();int n=0;
-        for(Long dept:a.scopeDeptIds()) {String k="scope"+(n++);p.put(k,dept);placeholders.add("#{p."+k+"}");}
-        String scopes=placeholders.isEmpty()?"1=0":"cs.dept_id IN ("+String.join(",",placeholders)+")";
-        String clause=a.allData()?"1=1":"(a.assigned_teacher_user_id=#{p.user} OR EXISTS (SELECT 1 FROM recruit_campus_scope cs WHERE cs.campus_id=a.campus_id AND "+scopes+"))";
-        List<Map<String,Object>> visible=new ArrayList<>();
-        for(Map<String,Object> row:db.list("SELECT a.* FROM doupi_recruit_appointment a WHERE "+clause+" ORDER BY a.appointment_id DESC LIMIT 100",p)) visible.add(repo.view(row,true));
-        return P.of("items",visible);
-    }
-    public Map<String,Object> staffAction(long id,String action,Map<String,Object> b,String key) {
-        Actor a=Actors.current();a.requireStaff();
-        String permission=switch(action){case "confirm"->"recruit:appointment:confirm";case "verify"->"recruit:appointment:verify";case "remark"->"recruit:appointment:edit";default->throw Problem.bad("Invalid appointment action");};
-        a.require(permission);repo.staffScope(a,repo.appointment(id,false));
-        String actionCode=switch(action){case "confirm"->"APPOINTMENT_CONFIRM";case "verify"->"APPOINTMENT_VERIFY";case "remark"->"APPOINTMENT_REMARK";default->throw Problem.bad("Invalid appointment action");};
-        return commands.run("STAFF:"+a.userId(),actionCode,key,P.of("appointmentId",id,"body",b),200,()->{
-            Map<String,Object> row=repo.appointment(id,true);repo.staffScope(a,row);
-            String from=String.valueOf(row.get("status")),to=from,reason;
-            if("verify".equals(action)) {
-                String code=Inputs.text(b,"checkInCode",1,64);
-                if(!ExternalCommands.matches(code,ExternalCommands.sha256(String.valueOf(row.get("check_in_code"))))) throw Problem.bad("Invalid check-in proof");
-                boolean change;
-                try {change=BookingPolicy.checkInChangesState(from);}catch(IllegalArgumentException ex){throw Problem.conflict("Appointment is not approved for check-in");}
-                if(!change) {Map<String,Object> out=repo.view(row,true);out.put("alreadyVerified",true);return out;}
-                if(row.get("visit_on")==null || !LocalDate.now(ZoneId.of("Asia/Shanghai")).toString().equals(row.get("visit_on").toString())) throw Problem.conflict("Check-in is only valid on the appointment date");
-                requireVersion(row,b);to="VERIFIED";reason="Checked in by authorized staff";
-                db.write("UPDATE doupi_recruit_appointment SET status='VERIFIED',verify_time=CURRENT_TIMESTAMP(3),verifier_user_id=#{p.user},verifier=#{p.name},version=version+1,update_time=CURRENT_TIMESTAMP(3) WHERE appointment_id=#{p.id}",P.of("id",id,"user",a.userId(),"name",Long.toString(a.userId())));
-            } else if("confirm".equals(action)) {
-                requireVersion(row,b);if(!"PENDING".equals(from)) throw Problem.conflict("Appointment is not pending confirmation");
-                String decision=Inputs.text(b,"decision",6,7);reason=Inputs.text(b,"remark",1,500);
-                if(!Set.of("APPROVE","REJECT").contains(decision)) throw Problem.bad("Invalid confirmation decision");
-                to="APPROVE".equals(decision)?"APPROVED":"CANCELLED";
-                Long teacher="APPROVE".equals(decision)?Inputs.id(b,"assignedTeacherUserId"):null;
-                if(teacher!=null) {
-                    if(teacher!=a.userId()) a.require("recruit:appointment:assign");
-                    Actor receiver=auth.staff(teacher,0);receiver.require("recruit:appointment:query");
-                    Map<String,Object> target=P.of("assigned_teacher_user_id",null,"campus_id",row.get("campus_id"));
-                    repo.staffScope(receiver,target);
-                }
-                db.write("UPDATE doupi_recruit_appointment SET status=#{p.status},assigned_teacher_user_id=#{p.teacher},teacher_name=(SELECT nick_name FROM sys_user WHERE user_id=#{p.teacher}),audit_remark=#{p.remark},check_in_code=#{p.code},version=version+1,update_time=CURRENT_TIMESTAMP(3) WHERE appointment_id=#{p.id}",P.of("id",id,"status",to,"teacher",teacher,"remark",reason,"code","APPROVED".equals(to)?UUID.randomUUID().toString().replace("-",""):null));
-            } else {
-                requireVersion(row,b);reason=Inputs.text(b,"remark",1,500);
-                db.write("UPDATE doupi_recruit_appointment SET audit_remark=#{p.remark},version=version+1,update_time=CURRENT_TIMESTAMP(3) WHERE appointment_id=#{p.id}",P.of("id",id,"remark",reason));
-            }
-            repo.audit(id,a,action.toUpperCase(Locale.ROOT),from,to,reason);
-            if(!from.equals(to)) repo.notifyVisitor(row,"预约状态更新","请在本人预约详情查看正式结果。");
-            return repo.view(repo.appointment(id,false),true);
-        });
-    }
-}
+@Transactional Result create(Map<String,Object> body, String key);
+Map<String,Object> mine(); // WHERE visitor_identity_id=currentIdentity
+Map<String,Object> detail(long id);
+@Transactional Result cancel(long id, Map<String,Object> body, String key);
+// create: 命令键锁 -> 有效邀请共享锁 -> 公开校区行锁 -> 当前锁定读容量 -> 预约/轨迹/通知/命令结果
+// cancel: 命令键锁 -> 本人预约根锁 -> 证明/状态/版本 -> 取消/撤销凭证/轨迹/通知
 ```
 
-**backend/src/main/java/com/doupi/planref/recruit/RecruitRepository.java**
-
-```java
-package com.doupi.planref.recruit;
-
-import com.doupi.planref.*;
-import java.util.*;
-import org.springframework.stereotype.Repository;
-
-@Repository
-public class RecruitRepository {
-    private final Db db;
-    public RecruitRepository(Db db) {this.db=db;}
-    public Map<String,Object> appointment(long id,boolean lock) {
-        return db.required("SELECT * FROM doupi_recruit_appointment WHERE appointment_id=#{p.id}"+(lock?" FOR UPDATE":""),P.of("id",id));
-    }
-    public void staffScope(Actor a,Map<String,Object> row) {
-        a.requireStaff();
-        if(a.allData() || (row.get("assigned_teacher_user_id")!=null && Inputs.number(row.get("assigned_teacher_user_id"))==a.userId())) return;
-        for(Map<String,Object> d:db.list("SELECT dept_id FROM recruit_campus_scope WHERE campus_id=#{p.id}",P.of("id",row.get("campus_id"))))
-            if(a.scopeDeptIds().contains(Inputs.number(d.get("dept_id")))) return;
-        throw Problem.forbidden("Appointment outside staff scope");
-    }
-    public void audit(long id,Actor a,String action,String from,String to,String reason) {
-        db.insert("INSERT INTO recruit_appointment_action(appointment_id,actor_user_id,actor_identity_id,action_code,previous_status,next_status,remark,created_at) "
-            + "VALUES(#{p.id},#{p.user},#{p.identity},#{p.action},#{p.from},#{p.to},#{p.reason},CURRENT_TIMESTAMP(3))",
-            P.of("id",id,"user",a.userId()>0?a.userId():null,"identity",a.identityId()>0?a.identityId():null,"action",action,"from",from,"to",to,"reason",reason));
-    }
-    public void notifyVisitor(Map<String,Object> row,String title,String content) {
-        if(row.get("visitor_identity_id")==null) return;
-        db.insert("INSERT INTO recruit_notification(appointment_id,recipient_identity_id,title,content,is_read,provider_status,created_at) "
-            + "VALUES(#{p.id},#{p.identity},#{p.title},#{p.content},0,'NOT_REQUESTED',CURRENT_TIMESTAMP(3))",
-            P.of("id",row.get("appointment_id"),"identity",row.get("visitor_identity_id"),"title",title,"content",content));
-    }
-    public Map<String,Object> view(Map<String,Object> r,boolean staff) {
-        Map<String,Object> out=P.of("appointmentId",String.valueOf(r.get("appointment_id")),"appointmentNo",r.get("appointment_no"),
-            "status",r.get("status"),"studentName",r.get("student_name"),"studentGrade",r.get("student_grade"),
-            "campusId",r.get("campus_id"),"campusName",r.get("campus_name"),"visitDate",r.get("visit_date"),
-            "timeSlot",r.get("time_slot"),"version",r.get("version"),"assignedTeacherName",r.get("teacher_name"),"verifiedAt",r.get("verify_time") instanceof java.sql.Timestamp t?t.toInstant().toString():r.get("verify_time"),"checkInCode",!staff&&"APPROVED".equals(r.get("status"))?r.get("check_in_code"):null);
-        if(staff) {out.put("parentName",r.get("parent_name"));out.put("parentPhone",r.get("parent_phone"));out.put("remark",r.get("remark"));out.put("auditRemark",r.get("audit_remark"));out.put("assignedTeacherUserId",r.get("assigned_teacher_user_id")==null?null:String.valueOf(r.get("assigned_teacher_user_id")));}
-        else {String phone=String.valueOf(r.get("parent_phone"));out.put("parentPhoneMasked",phone.length()>=7?phone.substring(0,3)+"****"+phone.substring(phone.length()-4):"***");}
-        return out;
-    }
-}
-```
-
-**backend/src/main/java/com/doupi/planref/recruit/BookingPolicy.java**
-
-```java
-package com.doupi.planref.recruit;
-
-public final class BookingPolicy {
-    private BookingPolicy() {}
-    public static boolean canCancel(String status) {
-        return "PENDING".equals(status) || "APPROVED".equals(status);
-    }
-    public static boolean checkInChangesState(String status) {
-        if ("VERIFIED".equals(status)) return false;
-        if (!"APPROVED".equals(status)) throw new IllegalArgumentException("Only approved appointments can check in");
-        return true;
-    }
-}
-```
-
-**backend/src/main/java/com/doupi/planref/auth/ExternalCommands.java**
-
-```java
-package com.doupi.planref.auth;
-
-import com.doupi.planref.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.*;
-import java.util.function.Supplier;
-import org.springframework.stereotype.Component;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
-
-/** Transactional idempotency for channel operations without an office_request root. */
-@Component
-public class ExternalCommands {
-    private final Db db;
-    private final TransactionTemplate tx;
-    public ExternalCommands(Db db, PlatformTransactionManager manager) {
-        this.db = db;
-        this.tx = new TransactionTemplate(manager);
-    }
-    public Map<String,Object> run(String scope, String action, String key, Map<String,Object> payload,
-                                  int status, Supplier<Map<String,Object>> work) {
-        if (key == null || !key.matches("[A-Za-z0-9_.:-]{8,64}")) throw Problem.bad("Invalid Idempotency-Key");
-        String hash = Json.hash(payload);
-        Map<String,Object> p = P.of("scope",scope,"action",action,"key",key,"hash",hash);
-        return tx.execute(ignored -> {
-            db.write("INSERT INTO channel_idempotency(scope_key,action_code,idempotency_key,payload_hash,created_at) "
-                + "VALUES(#{p.scope},#{p.action},#{p.key},#{p.hash},CURRENT_TIMESTAMP(3)) "
-                + "ON DUPLICATE KEY UPDATE command_id=command_id",p);
-            Map<String,Object> row = db.required("SELECT * FROM channel_idempotency WHERE scope_key=#{p.scope} "
-                + "AND action_code=#{p.action} AND idempotency_key=#{p.key} FOR UPDATE",p);
-            if (!hash.equals(row.get("payload_hash"))) throw Problem.conflict("Same key has a different payload");
-            Object saved = row.get("result_json");
-            if (saved != null) {
-                Map<String,Object> replay = new LinkedHashMap<>(Json.readMap(saved));
-                replay.put("_replayed",true);
-                replay.put("_httpStatus",Inputs.number(row.get("http_status")));
-                return replay;
-            }
-            Map<String,Object> out = new LinkedHashMap<>(work.get());
-            db.write("UPDATE channel_idempotency SET result_json=#{p.result},http_status=#{p.status} "
-                + "WHERE command_id=#{p.id}",P.of("result",Json.write(out),"status",status,"id",row.get("command_id")));
-            out.put("_httpStatus",status);
-            return out;
-        });
-    }
-    public static String sha256(String value) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
-    }
-    public static boolean matches(String value, String expectedHash) {
-        return expectedHash != null && MessageDigest.isEqual(sha256(value).getBytes(StandardCharsets.US_ASCII),
-            expectedHash.getBytes(StandardCharsets.US_ASCII));
-    }
-}
-```
-
-**miniapp/lib/http.js**
-
-```javascript
-function request(path, method = 'GET', body, key) {
-  const token = wx.getStorageSync('planref.token');
-  return new Promise((resolve, reject) => wx.request({
-    url: getApp().globalData.apiBase + path, method, data: body,
-    timeout: 12000, header: { 'Content-Type': 'application/json', ...(token && !['/auth/wechat', '/auth/visitor', '/auth/login'].includes(path) ? { Authorization: 'Bearer ' + token } : {}), ...(key ? { 'Idempotency-Key': key } : {}) },
-    success(res) {
-      if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.data.data);
-      if (res.statusCode === 401) wx.removeStorageSync('planref.token');
-      const error = new Error(res.data.msg || '请求失败'); error.status = res.statusCode; error.traceId = res.data.traceId; reject(error);
-    }, fail() { reject(new Error('网络未确认结果，请使用原操作重试')); }
-  }));
-}
-function randomSecret() {
-  return new Promise((resolve, reject) => {
-    if (!wx.getRandomValues) return reject(new Error('当前微信版本不支持安全凭证，请升级微信'));
-    wx.getRandomValues({ length: 32, success: res => resolve(wx.arrayBufferToBase64(res.randomValues).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')), fail: () => reject(new Error('安全随机数生成失败')) });
-  });
-}
-async function login() {
-  const result = await new Promise((resolve, reject) => wx.login({ success: resolve, fail: reject }));
-  if (!result.code) throw new Error('微信未返回登录凭证');
-  const session = await request('/auth/wechat', 'POST', { code: result.code });
-  wx.setStorageSync('planref.token', session.token); return request('/auth/me');
-}
-async function command(path, body, storageKey) {
-  let pending = wx.getStorageSync(storageKey);
-  if (!pending) { pending = { key: await randomSecret(), body }; wx.setStorageSync(storageKey, pending); }
-  try { const result = await request(path, 'POST', pending.body, pending.key); wx.removeStorageSync(storageKey); return result; }
-  catch (error) { if (error.status >= 400 && error.status < 500 && ![401, 403].includes(error.status)) wx.removeStorageSync(storageKey); throw error; }
-}
-module.exports = { request, randomSecret, login, command };
-```
-
-**miniapp/pages/home/index.js**
-
-```javascript
-const api = require('../../lib/http');
-Page({
-  data: { form: { parentName: '', parentPhone: '', studentName: '', studentGrade: '', campusId: '', visitDate: '', timeSlot: '', remark: '' }, campuses: [], rules: null, items: [], staffItems: [], detail: null, me: null, error: '', busy: false, pending: false, bindingName: '', bindingReason: '', checkInCode: '', staffRemark: '', privacy: '', privacyReady: false, articles: [], article: null, messages: [] },
-  onLoad() { this.loadPublic(); if (wx.getStorageSync('planref.token')) this.refresh(); },
-  async loadPublic() { try { const [campuses, rules, site, articles] = await Promise.all([api.request('/public/campuses'), api.request('/public/appointment-rules'), api.request('/public/site'), api.request('/public/articles')]); this.setData({ campuses: campuses.items, rules, articles: articles.items, privacyReady: !!site.config.privacy_policy, privacy: site.config.privacy_policy || '请向学校获取正式隐私说明后再提交个人信息。' }); } catch (e) { this.fail(e); } },
-  async article(e) { try { this.setData({ article: await api.request('/public/articles/' + e.currentTarget.dataset.id) }); } catch (error) { this.fail(error); } },
-  fail(e) { this.setData({ error: e.message + (e.traceId ? '（追踪号 ' + e.traceId + '）' : '') }); },
-  input(e) { this.setData({ ['form.' + e.currentTarget.dataset.field]: e.detail.value }); },
-  text(e) { this.setData({ [e.currentTarget.dataset.field]: e.detail.value }); },
-  async signIn() { try { this.setData({ me: await api.login(), error: '' }); await this.refresh(); } catch (e) { this.fail(e); } },
-  async refresh() { try { const me = await api.request('/auth/me'); const mine = await api.request('/visitor/appointments'); this.setData({ messages: (await api.request('/visitor/notifications')).items, me, items: mine.items, pending: !!wx.getStorageSync('planref.create') }); if (me.kind === 'STAFF' && (me.permissions.includes('*') || me.permissions.includes('recruit:appointment:query'))) this.setData({ staffItems: (await api.request('/staff/appointments')).items }); } catch (e) { this.fail(e); } },
-  async create() {
-    this.setData({ busy: true, error: '' });
-    try {
-      if (!this.data.me) throw new Error('请先微信登录');
-      if (!this.data.privacyReady) throw new Error('学校尚未发布正式隐私说明，请先联系学校');
-      const confirmation = await new Promise(resolve => wx.showModal({ title: '确认提交访校资料', content: '我已阅读页面隐私说明，同意学校为访校接待使用本次填写的联系人和学生信息。', success: resolve }));
-      if (!confirmation.confirm) return;
-      let pending = wx.getStorageSync('planref.create');
-      const body = pending ? pending.body : { ...this.data.form, querySecret: await api.randomSecret() };
-      const result = await api.command('/public/appointments', body, 'planref.create');
-      const proofs = wx.getStorageSync('planref.proofs') || {}; proofs[result.appointmentId] = { appointmentNo: result.appointmentNo, querySecret: body.querySecret }; wx.setStorageSync('planref.proofs', proofs);
-      this.setData({ detail: result, pending: false }); await this.refresh();
-    } catch (e) { this.fail(e); } finally { this.setData({ busy: false, pending: !!wx.getStorageSync('planref.create') }); }
-  },
-  async detail(e) { try { this.setData({ detail: await api.request('/visitor/appointments/' + e.currentTarget.dataset.id), error: '' }); } catch (e) { this.fail(e); } },
-  async cancel() { try { const d = this.data.detail, proof = (wx.getStorageSync('planref.proofs') || {})[d.appointmentId]; if (!proof) throw new Error('本机无查询凭证，请联系学校核实后取消'); this.setData({ detail: await api.command('/public/appointments/' + d.appointmentId + '/cancel', { ...proof, expectedVersion: d.version, reason: '家长取消预约' }, 'planref.cancel.' + d.appointmentId) }); await this.refresh(); } catch (e) { this.fail(e); } },
-  async applyBinding() { try { const r = await api.command('/auth/employee-bindings', { username: this.data.bindingName, reason: this.data.bindingReason }, 'planref.binding'); this.setData({ error: '学校核实中：' + r.status }); } catch (e) { this.fail(e); } },
-  async staffDetail(e) { try { this.setData({ detail: null, staffDetail: await api.request('/staff/appointments/' + e.currentTarget.dataset.id) }); } catch (e) { this.fail(e); } },
-  async staffAction(e) { const d = this.data.staffDetail, action = e.currentTarget.dataset.action; try { const body = { expectedVersion: d.version, ...(action === 'verify' ? { checkInCode: this.data.checkInCode } : { remark: this.data.staffRemark }), ...(action === 'confirm' ? { decision: 'APPROVE', assignedTeacherUserId: this.data.me.userId } : {}) }; this.setData({ staffDetail: await api.command('/staff/appointments/' + d.appointmentId + '/' + action, body, 'planref.staff.' + action + '.' + d.appointmentId) }); await this.refresh(); } catch (e) { this.fail(e); } },
-  async readMessage(e) { try { await api.command('/visitor/notifications/' + e.currentTarget.dataset.id + '/read', {}, 'planref.read.' + e.currentTarget.dataset.id); await this.refresh(); } catch (error) { this.fail(error); } },
-  async subscribe() { try { const capabilities = await api.request('/public/subscription-capabilities'); if (!capabilities.templateIds.length) throw new Error('学校尚未配置订阅模板，预约结果可在本人预约查看'); const templateId = capabilities.templateIds[0]; const result = await new Promise((resolve, reject) => wx.requestSubscribeMessage({ tmplIds: [templateId], success: resolve, fail: reject })); if (['accept', 'reject', 'ban'].includes(result[templateId])) { await api.command('/visitor/subscription-consents', { templateId, decision: result[templateId] }, 'planref.consent'); this.setData({ error: '已记录本次选择；当前未启用外部发送，请查看站内预约结果。' }); } } catch (e) { this.fail(e); } },
-  async logout() { try { if (wx.getStorageSync('planref.create')) throw new Error('预约结果仍未确认，请先原键重试或联系学校核实'); await api.request('/auth/logout', 'POST'); wx.removeStorageSync('planref.token'); wx.removeStorageSync('planref.proofs'); this.setData({ me: null, items: [], staffItems: [], detail: null, staffDetail: null }); } catch (e) { this.fail(e); } }
-});
-```
-
-**miniapp/pages/home/index.wxml**
-
-```xml
-<view class="page">
-  <view class="title">访校预约</view><text selectable>{{privacy}}</text>
-  <view wx:if="{{error}}" role="alert">{{error}}</view>
-  <button bindtap="signIn">微信登录／核实后重新登录</button><button wx:if="{{me}}" bindtap="logout">退出</button>
-  <view wx:if="{{me}}">身份：{{me.kind}}；员工权限由学校核实</view>
-  <view>正式资讯</view><view wx:for="{{articles}}" wx:key="articleId" data-id="{{item.articleId}}" bindtap="article">{{item.title}} {{item.publishedAt}}</view><text wx:if="{{article}}" selectable>{{article.title}}：{{article.content}}</text>
-  <view>公开校区</view><view wx:for="{{campuses}}" wx:key="campus_id">{{item.campus_name}}：{{item.address}}（校区ID {{item.campus_id}}）</view>
-  <view wx:if="{{rules}}">可预约未来{{rules.openDaysAhead}}天；待确认不等于已安排。<text wx:for="{{rules.timeSlots}}" wx:key="name">时段：{{item.name}} </text></view>
-  <input disabled="{{pending}}" placeholder="联系人" data-field="parentName" bindinput="input"/><input disabled="{{pending}}" placeholder="联系电话" type="number" data-field="parentPhone" bindinput="input"/>
-  <input disabled="{{pending}}" placeholder="学生姓名" data-field="studentName" bindinput="input"/><input disabled="{{pending}}" placeholder="意向年级" data-field="studentGrade" bindinput="input"/>
-  <input disabled="{{pending}}" placeholder="以上公开校区ID" data-field="campusId" bindinput="input"/><input disabled="{{pending}}" placeholder="日期YYYY-MM-DD" data-field="visitDate" bindinput="input"/>
-  <input disabled="{{pending}}" placeholder="以上开放时段名称" data-field="timeSlot" bindinput="input"/><input disabled="{{pending}}" placeholder="咨询需求（可选）" data-field="remark" bindinput="input"/>
-  <button loading="{{busy}}" disabled="{{busy}}" bindtap="create">{{pending ? '原键重试结果未明的预约' : '确认隐私说明并提交预约'}}</button>
-  <button bindtap="refresh">刷新本人预约</button><view wx:for="{{items}}" wx:key="appointmentId" data-id="{{item.appointmentId}}" bindtap="detail">{{item.appointmentNo}} {{item.status}} {{item.visitDate}} {{item.timeSlot}}</view>
-  <view wx:if="{{detail}}"><text selectable>预约{{detail.appointmentNo}}：{{detail.status}}；接待人 {{detail.assignedTeacherName || '待分配'}}；到校时间 {{detail.verifiedAt || '未到校'}}；有效到校凭证 {{detail.checkInCode || '尚无有效凭证'}}</text><button wx:if="{{detail.status === 'PENDING' || detail.status === 'APPROVED'}}" bindtap="cancel">取消该预约</button></view>
-  <view wx:for="{{messages}}" wx:key="notification_id" data-id="{{item.notification_id}}" bindtap="readMessage">{{item.title}}：{{item.content}}（{{item.is_read ? '已读' : '未读'}}）</view>
-  <button bindtap="subscribe">选择订阅提醒</button>
-  <view>员工绑定申请（须由另一位学校核实人审核）</view><input placeholder="学校账号" data-field="bindingName" bindinput="text"/><input placeholder="核实依据说明" data-field="bindingReason" bindinput="text"/><button bindtap="applyBinding">申请核实</button>
-  <view wx:if="{{me.kind === 'STAFF'}}"><view>授权接待事项</view><view wx:for="{{staffItems}}" wx:key="appointmentId" data-id="{{item.appointmentId}}" bindtap="staffDetail">{{item.appointmentNo}} {{item.status}}</view>
-  <view wx:if="{{staffDetail}}">{{staffDetail.appointmentNo}} {{staffDetail.parentName}} {{staffDetail.parentPhone}}<input placeholder="学校处理备注" data-field="staffRemark" bindinput="text"/><button wx:if="{{staffDetail.status === 'PENDING'}}" data-action="confirm" bindtap="staffAction">确认由本人接待</button><input placeholder="现场家长出示的凭证" data-field="checkInCode" bindinput="text"/><button data-action="verify" bindtap="staffAction">核验到校</button><button data-action="remark" bindtap="staffAction">保存接待备注</button></view></view>
-</view>
-```
-
-
+命令结果只保存稳定的 appointmentId，重放再读当前状态；取消后重放创建请求不会恢复旧有效码。客户端保存原键原正文和32字节随机查询证明，收到结果后先保存本人凭证再清理待确认命令；账号切换不能读取或提交前账号的待确认命令。邀请同键重试只返回原邀请，即使后来已被更新撤销，也不会重新激活。
 
 ## 6. 边界与异常场景处理
 
@@ -780,3 +405,11 @@ Page({
 - 同键同payload重放原响应，key变正文／目标409。提交中断保存key/body/querySecret；不能自动生成第二笔预约。确认未执行的422/404/409后可按正式错误修正表单，401/403保持原命令待身份恢复核对，重建命令前核对原结果。
 - identity不匹配、错误预约号或错误proof统一404；限流429，Redis不可用503。凭证或会话遗失走学校人工核实，未接短信不能伪造短信验证码查单。
 - 已取消无有效码；已核销不可取消；取消对核销并发冲突409后刷新。`BookingPolicyTest`验证状态边界，`ExternalCommandsTest`验证跨目标同键冲突及重放不执行业务。
+
+### 实际验证与需要你手动完成
+
+本地验证、隔离MySQL、正式库迁移、配置、线上联调、真机验收分开记录，见[实施记录](../../docs/engineering/2026-11-12-公开信息与预约实施记录.md)。本模块不因代码或本地测试通过而勾选完成。
+
+- 必做：学校开发/运维按实施记录顺序备份并执行增量SQL、注入身份配置、配置员工邀请权限与校区范围、审核公开内容、发布配套后端和小程序，在两台真机验证。
+- 按需：处理历史公共图片及旧码更换；迁移失败时按记录恢复同次备份并核对部分DDL，不盲目重跑。
+- 已核实：MINI-02正式增量已执行；MINI-03/04仅隔离演练，正式库待手工执行；本次无后端部署或重启。

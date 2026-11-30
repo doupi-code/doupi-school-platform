@@ -22,6 +22,9 @@ public class CmsPageBuilderServiceImpl implements ICmsPageBuilderService
     private static final String CACHE_RENDER_PREFIX = "cms:page:render:";
 
     @Autowired
+    private com.doupi.cms.mapper.PublicCmsMapper publications;
+
+    @Autowired
     private CmsGlobalMapper globalMapper;
 
     @Autowired
@@ -103,15 +106,24 @@ public class CmsPageBuilderServiceImpl implements ICmsPageBuilderService
     }
 
     @Override
+    @Transactional
     public int insertPage(CmsPage page)
     {
-        return pageMapper.insertPage(page);
+        int rows=pageMapper.insertPage(page);
+        if("0".equals(page.getStatus())) publications.publishPage(page.getPageId(),com.doupi.common.utils.SecurityUtils.getUserId());
+        return rows;
     }
 
     @Override
+    @Transactional
     public int updatePage(CmsPage page)
     {
+        publications.invalidatePage(page.getPageId());
         int row = pageMapper.updatePage(page);
+        if(row>0 && "0".equals(page.getStatus())) {
+            publications.alignSections(page.getPageId());
+            publications.publishPage(page.getPageId(),com.doupi.common.utils.SecurityUtils.getUserId());
+        }
         if (row > 0 && page.getPageSlug() != null)
         {
             evictPageCache(page.getPageSlug());
@@ -151,27 +163,37 @@ public class CmsPageBuilderServiceImpl implements ICmsPageBuilderService
     }
 
     @Override
+    @Transactional
     public int insertSection(CmsSection section)
     {
+        publications.invalidatePage(section.getPageId());
         int row = sectionMapper.insertSection(section);
         evictPageCacheByPageId(section.getPageId());
         return row;
     }
 
     @Override
+    @Transactional
     public int updateSection(CmsSection section)
     {
+        CmsSection current=sectionMapper.selectSectionById(section.getSectionId());
+        if(current==null) return 0;
+        if(section.getPageId()!=null && !section.getPageId().equals(current.getPageId())) throw new com.doupi.common.exception.ServiceException("区块不能跨页面移动",422);
+        section.setPageId(current.getPageId());
+        publications.invalidatePage(current.getPageId());
         int row = sectionMapper.updateSection(section);
         evictPageCacheByPageId(section.getPageId());
         return row;
     }
 
     @Override
+    @Transactional
     public int deleteSectionById(Long sectionId)
     {
         CmsSection section = sectionMapper.selectSectionById(sectionId);
         if (section != null)
         {
+            publications.invalidatePage(section.getPageId());
             int row = sectionMapper.deleteSectionById(sectionId);
             evictPageCacheByPageId(section.getPageId());
             return row;
@@ -184,6 +206,7 @@ public class CmsPageBuilderServiceImpl implements ICmsPageBuilderService
     public void batchSaveSections(Long pageId, List<CmsSection> sections)
     {
         if (pageId == null) return;
+        publications.invalidatePage(pageId);
         // 先删除原页面所有区块，再按最新排版序列批量插入
         sectionMapper.deleteSectionsByPageId(pageId);
         if (sections != null)

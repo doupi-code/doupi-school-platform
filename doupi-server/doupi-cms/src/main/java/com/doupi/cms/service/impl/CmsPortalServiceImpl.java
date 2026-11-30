@@ -18,6 +18,8 @@ import com.doupi.cms.service.ICmsPortalService;
 public class CmsPortalServiceImpl implements ICmsPortalService
 {
     @Autowired
+    private PublicCmsMapper publications;
+    @Autowired
     private CmsConfigMapper configMapper;
 
     @Autowired
@@ -85,15 +87,21 @@ public class CmsPortalServiceImpl implements ICmsPortalService
     }
 
     @Override
+    @Transactional
     public int insertArticle(CmsArticle article)
     {
-        return articleMapper.insertArticle(article);
+        int rows=articleMapper.insertArticle(article);
+        publications.publishArticle(article.getArticleId(),com.doupi.common.utils.SecurityUtils.getUserId());
+        return rows;
     }
 
     @Override
+    @Transactional
     public int updateArticle(CmsArticle article)
     {
-        return articleMapper.updateArticle(article);
+        int rows=articleMapper.updateArticle(article);
+        if(rows>0) publications.publishArticle(article.getArticleId(),com.doupi.common.utils.SecurityUtils.getUserId());
+        return rows;
     }
 
     @Override

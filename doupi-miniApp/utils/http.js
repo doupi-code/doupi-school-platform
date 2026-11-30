@@ -65,7 +65,7 @@ async function request(path, options = {}) {
     }));
 }
 
-function command(path, body, storageKey) {
+function command(path, body, storageKey, options = {}) {
     if (!getToken() || !storageKey || SESSION_KEYS.includes(storageKey) || storageKey === 'api_base_url') {
         return Promise.reject(failure('命令缺少有效会话或存储键', 0, 'INVALID_COMMAND'));
     }
@@ -97,7 +97,7 @@ function command(path, body, storageKey) {
         }
         try {
             const result = await request(path, { method: 'POST', body: pending.body, key: pending.key });
-            wx.removeStorageSync(storageKey);
+            if (!options.retainOnSuccess) wx.removeStorageSync(storageKey);
             return result;
         } catch (error) {
             if (error.errCode !== 'SESSION_CHANGED' && [404, 409, 422].includes(error.status)) {

@@ -4,6 +4,7 @@
       <text class="wechat-account__title">{{wechatAccount.nickname}}</text>
       <text class="wechat-account__settings" bindtap="onNavigateToSettings">账号设置</text>
     </view>
+    <button bindtap="onMyVisitorAppointments">我的预约</button>
     <text class="wechat-account__status">{{wechatAccount.kind === 'STAFF' ? '学校员工 · 已核实' : '微信访客'}}</text>
     <text wx:if="{{wechatAccount.kind === 'VISITOR' && wechatAccount.bindingStatus === 'PENDING'}}">员工绑定申请待学校核实。</text>
     <text class="wechat-account__label" wx:if="{{wechatAccount.bindingRequestId && wechatAccount.bindingStatus === 'PENDING'}}">申请编号 {{wechatAccount.bindingRequestId}}，请通过学校认可的渠道与核实员核对编号及账号。</text>

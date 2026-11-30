@@ -17,6 +17,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>com.doupi</groupId>
+            <artifactId>doupi-cms</artifactId>
+            <version>${doupi.version}</version>
+        </dependency>
+        <dependency>
             <groupId>com.tencentcloudapi</groupId>
             <artifactId>tencentcloud-sdk-java-sms</artifactId>
             <version>3.2.18</version>

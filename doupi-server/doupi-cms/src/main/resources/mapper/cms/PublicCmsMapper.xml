@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.doupi.cms.mapper.PublicCmsMapper">
+    <select id="global" resultType="string">SELECT config_content FROM doupi_cms_global WHERE category=#{category} AND category IN ('header','footer') LIMIT 1</select>
+    <select id="config" resultType="map">
+        SELECT config_key,config_value FROM doupi_cms_config WHERE config_key IN
+        ('site_name','site_name_en','slogan','subtitle','address','hotlines','office_hours','icp','privacy_policy','privacy_version','user_agreement')
+    </select>
+    <sql id="articleFields">article_id,title,kind,category,summary,cover_url,revision,
+        DATE_FORMAT(published_at,'%Y-%m-%dT%H:%i:%sZ') AS published_at</sql>
+    <sql id="publishedArticle">status='0' AND published_at IS NOT NULL AND published_at &lt;= UTC_TIMESTAMP(3)</sql>
+    <select id="articles" resultType="map">
+        SELECT <include refid="articleFields"/> FROM doupi_cms_article WHERE <include refid="publishedArticle"/>
+        AND kind=#{kind} AND (#{after}=0 OR article_id &lt; #{after}) ORDER BY article_id DESC LIMIT #{limit}
+    </select>
+    <select id="article" resultType="map">
+        SELECT <include refid="articleFields"/>,content FROM doupi_cms_article WHERE article_id=#{id} AND <include refid="publishedArticle"/>
+    </select>
+    <select id="page" resultType="map">
+        SELECT page_id,page_slug,page_name,seo_title,seo_description,published_revision,
+            DATE_FORMAT(published_at,'%Y-%m-%dT%H:%i:%sZ') AS published_at
+        FROM doupi_cms_page WHERE page_slug=#{slug} AND status='0' AND published_at IS NOT NULL
+            AND published_at &lt;= UTC_TIMESTAMP(3) AND published_revision=revision
+    </select>
+    <select id="sections" resultType="map">
+        SELECT section_id,section_type,section_name,content_data FROM doupi_cms_section
+        WHERE page_id=#{id} AND revision=#{revision} AND is_visible=1 ORDER BY sort_order,section_id
+    </select>
+    <update id="publishArticle">
+        UPDATE doupi_cms_article SET revision=revision+1,version=version+1,published_by=#{user},
+        published_at=CASE WHEN status='0' THEN GREATEST(UTC_TIMESTAMP(3),
+            COALESCE(CONVERT_TZ(STR_TO_DATE(NULLIF(published_date,''),'%Y-%m-%d'),'+08:00','+00:00'),UTC_TIMESTAMP(3))) ELSE NULL END
+        WHERE article_id=#{id}
+    </update>
+    <update id="invalidatePage">
+        UPDATE doupi_cms_page SET revision=revision+1,version=version+1,published_revision=NULL,published_at=NULL WHERE page_id=#{id}
+    </update>
+    <update id="publishPage">
+        UPDATE doupi_cms_page SET published_revision=revision,published_at=UTC_TIMESTAMP(3),published_by=#{user}
+        WHERE page_id=#{id} AND status='0'
+    </update>
+    <update id="alignSections">
+        UPDATE doupi_cms_section s JOIN doupi_cms_page p ON p.page_id=s.page_id
+        SET s.revision=p.revision,s.version=s.version+1 WHERE p.page_id=#{id}
+    </update>
+</mapper>

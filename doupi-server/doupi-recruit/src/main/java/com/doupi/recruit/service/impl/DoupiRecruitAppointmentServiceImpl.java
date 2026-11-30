@@ -24,93 +24,85 @@ public class DoupiRecruitAppointmentServiceImpl implements IDoupiRecruitAppointm
 {
     @Autowired
     private DoupiRecruitAppointmentMapper appointmentMapper;
+    @Autowired
+    private com.doupi.recruit.service.RecruitLegacyWriteService legacyWrites;
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public DoupiRecruitAppointment selectDoupiRecruitAppointmentById(Long appointmentId)
     {
+        legacyWrites.requireRead(appointmentId,"recruit:appointment:query");
         return appointmentMapper.selectDoupiRecruitAppointmentById(appointmentId);
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public DoupiRecruitAppointment selectDoupiRecruitAppointmentByNo(String appointmentNo)
     {
-        return appointmentMapper.selectDoupiRecruitAppointmentByNo(appointmentNo);
+        legacyWrites.staff("recruit:appointment:query");
+        var row=appointmentMapper.selectDoupiRecruitAppointmentByNo(appointmentNo);
+        if(row!=null) legacyWrites.requireRead(row.getAppointmentId(),"recruit:appointment:query");
+        return row;
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public DoupiRecruitAppointment selectDoupiRecruitAppointmentByCheckInCode(String checkInCode)
     {
-        return appointmentMapper.selectDoupiRecruitAppointmentByCheckInCode(checkInCode);
+        legacyWrites.staff("recruit:verify:edit");
+        var row=appointmentMapper.selectDoupiRecruitAppointmentByCheckInCode(checkInCode);
+        if(row!=null) legacyWrites.requireRead(row.getAppointmentId(),"recruit:verify:edit");
+        return row;
     }
 
     @Override
     public List<DoupiRecruitAppointment> selectDoupiRecruitAppointmentList(DoupiRecruitAppointment appointment)
     {
+        var page=com.github.pagehelper.PageHelper.getLocalPage();
+        com.github.pagehelper.PageHelper.clearPage();
+        appointment.getParams().putAll(legacyWrites.readScope("recruit:appointment:list"));
+        if(page!=null) com.github.pagehelper.PageHelper.setLocalPage(page);
         return appointmentMapper.selectDoupiRecruitAppointmentList(appointment);
     }
 
     @Override
     public int insertDoupiRecruitAppointment(DoupiRecruitAppointment appointment)
     {
-        if (StringUtils.isEmpty(appointment.getAppointmentNo()))
-        {
-            String dateStr = new SimpleDateFormat("yyyyMMdd").format(new Date());
-            int rand = new Random().nextInt(9000) + 1000;
-            appointment.setAppointmentNo("AP" + dateStr + rand);
-        }
-        if (StringUtils.isEmpty(appointment.getCheckInCode()))
-        {
-            int randCode = new Random().nextInt(900000) + 100000;
-            appointment.setCheckInCode(String.valueOf(randCode));
-        }
-        if (StringUtils.isEmpty(appointment.getStatus()))
-        {
-            appointment.setStatus("APPROVED");
-        }
-        appointment.setCreateTime(DateUtils.getNowDate());
-        return appointmentMapper.insertDoupiRecruitAppointment(appointment);
+        throw new com.doupi.common.exception.ServiceException("旧预约写入口已停用；本人预约请使用新版入口，员工办理待 MINI-05 接入", 409);
     }
 
     @Override
     public int updateDoupiRecruitAppointment(DoupiRecruitAppointment appointment)
     {
-        appointment.setUpdateTime(DateUtils.getNowDate());
-        return appointmentMapper.updateDoupiRecruitAppointment(appointment);
+        return legacyWrites.update(appointment);
     }
 
     @Override
     public int deleteDoupiRecruitAppointmentByIds(Long[] appointmentIds)
     {
-        return appointmentMapper.deleteDoupiRecruitAppointmentByIds(appointmentIds);
+        throw new com.doupi.common.exception.ServiceException("旧预约写入口已停用；本人预约请使用新版入口，员工办理待 MINI-05 接入", 409);
     }
 
     @Override
     public int deleteDoupiRecruitAppointmentById(Long appointmentId)
     {
-        return appointmentMapper.deleteDoupiRecruitAppointmentById(appointmentId);
+        throw new com.doupi.common.exception.ServiceException("旧预约写入口已停用；本人预约请使用新版入口，员工办理待 MINI-05 接入", 409);
     }
 
     @Override
     public boolean verifyAppointment(String checkInCode, String verifier)
     {
-        DoupiRecruitAppointment appointment = appointmentMapper.selectDoupiRecruitAppointmentByCheckInCode(checkInCode);
-        if (appointment == null)
-        {
-            return false;
-        }
-        appointment.setStatus("VERIFIED");
-        appointment.setVerifyTime(DateUtils.getNowDate());
-        appointment.setVerifier(StringUtils.isNotEmpty(verifier) ? verifier : "管理员");
-        return appointmentMapper.updateDoupiRecruitAppointment(appointment) > 0;
+        return legacyWrites.verify(checkInCode);
     }
 
     @Override
     public Map<String, Object> getDashboardStats()
     {
         Map<String, Object> res = new HashMap<>();
-        List<Map<String, Object>> statusStats = appointmentMapper.countByStatus();
-        List<Map<String, Object>> gradeStats = appointmentMapper.countByGrade();
-        List<Map<String, Object>> dateStats = appointmentMapper.countByVisitDate(null, null);
+        Map<String,Object> scope=legacyWrites.readScope("recruit:dashboard:view");
+        List<Map<String, Object>> statusStats = appointmentMapper.countByStatus(scope);
+        List<Map<String, Object>> gradeStats = appointmentMapper.countByGrade(scope);
+        List<Map<String, Object>> dateStats = appointmentMapper.countByVisitDate(null, null, scope);
 
         long totalCount = 0;
         long verifiedCount = 0;

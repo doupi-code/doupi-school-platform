@@ -37,6 +37,8 @@ public class DoupiWxDispatcherController
     private static final Set<String> PERSONAL_ACTIONS = Set.of(
             "appointment.list", "appointment.queryByPhone", "user.getProfile", "profile.home",
             "message.list", "message.count");
+    private static final Set<String> RETIRED_BOOKING_ACTIONS = Set.of(
+            "appointment.create", "appointment.list", "appointment.queryByPhone", "appointment.detail", "appointment.cancel");
 
     private final WxActionHandlerRegistry registry;
     private final MiniSessionService sessions;
@@ -83,6 +85,10 @@ public class DoupiWxDispatcherController
         if (!(request.get("action") instanceof String action) || !action.matches("[a-zA-Z0-9.]{1,80}"))
         {
             return Result.error(400, "Action 无效");
+        }
+        if (RETIRED_BOOKING_ACTIONS.contains(action))
+        {
+            return Result.error(410, "预约入口已升级，请更新小程序并使用本人预约");
         }
         if (DISABLED_ACTIONS.contains(action))
         {
@@ -147,7 +153,7 @@ public class DoupiWxDispatcherController
         catch (ServiceException exception)
         {
             Integer code = exception.getCode();
-            int status = code != null && Set.of(400, 401, 403, 404, 409, 422).contains(code) ? code : 400;
+            int status = code != null && Set.of(400, 401, 403, 404, 409, 422, 503).contains(code) ? code : 400;
             return Result.error(status, exception.getMessage());
         }
         catch (IllegalArgumentException exception)
@@ -156,12 +162,12 @@ public class DoupiWxDispatcherController
         }
         catch (DataAccessException exception)
         {
-            log.error("小程序网关依赖服务不可用 action={} traceId={}", action, traceId, exception);
+            log.error("小程序网关依赖服务不可用 action={} traceId={}", action, traceId);
             return Result.error(503, "服务暂不可用，请稍后重试");
         }
         catch (Exception exception)
         {
-            log.error("小程序网关处理失败 action={} traceId={}", action, traceId, exception);
+            log.error("小程序网关处理失败 action={} traceId={}", action, traceId);
             return Result.error(500, "服务处理异常");
         }
     }

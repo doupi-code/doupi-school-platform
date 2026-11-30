@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.doupi.recruit.mapper.RecruitInvitationMapper">
+    <select id="active" resultType="map">
+        SELECT i.invitation_id,i.staff_user_id,i.campus_id FROM recruit_invitation i
+        JOIN sys_user u ON u.user_id=i.staff_user_id AND u.status='0' AND u.del_flag='0'
+        WHERE i.invite_key=#{key} AND BINARY i.invite_key=BINARY #{key} AND i.campus_id=#{campus}
+          AND i.status='ACTIVE' AND i.expires_at&gt;UTC_TIMESTAMP(3)
+          AND (u.user_id=1 OR EXISTS (
+            SELECT 1 FROM sys_user_role ur JOIN sys_role r ON r.role_id=ur.role_id AND r.status='0' AND r.del_flag='0'
+            JOIN sys_role_menu rm ON rm.role_id=r.role_id JOIN sys_menu m ON m.menu_id=rm.menu_id
+            WHERE ur.user_id=u.user_id AND m.perms='recruit:appointment:invite' AND m.status='0'
+            AND EXISTS (SELECT 1 FROM recruit_campus_scope cs JOIN sys_dept d ON d.dept_id=cs.dept_id AND d.status='0' AND d.del_flag='0'
+                WHERE cs.campus_id=i.campus_id AND (
+                    r.data_scope='1' OR (r.data_scope='2' AND EXISTS (SELECT 1 FROM sys_role_dept rd WHERE rd.role_id=r.role_id AND rd.dept_id=d.dept_id))
+                    OR (r.data_scope='3' AND d.dept_id=u.dept_id)
+                    OR (r.data_scope='4' AND (d.dept_id=u.dept_id OR FIND_IN_SET(u.dept_id,d.ancestors)))
+                ))))
+        FOR SHARE
+    </select>
+    <sql id="fields">invitation_id,staff_user_id,campus_id,invite_key,status,DATE_FORMAT(expires_at,'%Y-%m-%dT%H:%i:%sZ') AS expires_at</sql>
+    <select id="current" resultType="map">SELECT <include refid="fields"/> FROM recruit_invitation WHERE staff_user_id=#{user} AND status='ACTIVE' AND expires_at&gt;UTC_TIMESTAMP(3) ORDER BY invitation_id DESC LIMIT 1</select>
+    <select id="owned" resultType="map">SELECT <include refid="fields"/> FROM recruit_invitation WHERE invitation_id=#{id} AND staff_user_id=#{user} FOR UPDATE</select>
+    <update id="revoke">UPDATE recruit_invitation SET status='REVOKED' WHERE staff_user_id=#{user} AND status='ACTIVE'</update>
+    <insert id="insert" useGeneratedKeys="true" keyProperty="invitation_id">
+        INSERT INTO recruit_invitation(staff_user_id,campus_id,invite_key,status,expires_at,created_at)
+        VALUES(#{user},#{campus},#{key},'ACTIVE',UTC_TIMESTAMP(3)+INTERVAL 30 DAY,UTC_TIMESTAMP(3))
+    </insert>
+</mapper>

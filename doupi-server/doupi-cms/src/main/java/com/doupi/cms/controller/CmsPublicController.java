@@ -19,6 +19,8 @@ import com.doupi.cms.service.ICmsPageBuilderService;
 public class CmsPublicController extends BaseController
 {
     @Autowired
+    private com.doupi.cms.service.PublicCmsService publicContent;
+    @Autowired
     private ICmsPortalService portalService;
 
     @Autowired
@@ -30,8 +32,7 @@ public class CmsPublicController extends BaseController
     @GetMapping("/global/{category}")
     public AjaxResult getGlobalLayout(@PathVariable String category)
     {
-        CmsGlobal global = pageBuilderService.getGlobal(category);
-        return AjaxResult.success("操作成功", global != null ? global.getConfigContent() : null);
+        return success(publicContent.global(category));
     }
 
     /**
@@ -40,26 +41,25 @@ public class CmsPublicController extends BaseController
     @GetMapping("/page-render")
     public AjaxResult getPageRender(@RequestParam(value = "slug", defaultValue = "/") String slug)
     {
-        return success(pageBuilderService.renderPage(slug));
+        return success(publicContent.legacyPage(slug));
     }
 
     @GetMapping("/site")
     public AjaxResult getSite()
     {
-        return success(portalService.getSiteConfig());
+        return success(publicContent.site().get("config"));
     }
 
     @GetMapping("/articles")
     public AjaxResult getArticles(CmsArticle article)
     {
-        article.setStatus("0");
-        return success(portalService.selectArticleList(article));
+        return success(publicContent.articles(article.getKind()==null?"updates":article.getKind(),0,50).get("items"));
     }
 
     @GetMapping("/articles/{articleId}")
     public AjaxResult getArticle(@PathVariable Long articleId)
     {
-        return success(portalService.selectArticleById(articleId));
+        return success(publicContent.article(articleId));
     }
 
     @GetMapping("/teachers")

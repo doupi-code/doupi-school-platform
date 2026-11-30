@@ -11,6 +11,7 @@ const { DEFAULT_AVATAR, resolveAvatarDisplay, hasCompletedBasicProfile } = requi
 const { hasAnyWorkbenchMenu } = require('../../utils/adminMenuConfig');
 
 Page({
+  onMyVisitorAppointments() { wx.navigateTo({ url: "/pages/appointment-list/appointment-list" }); },
   data: {
     iconMap: {
       avatar: DEFAULT_AVATAR,

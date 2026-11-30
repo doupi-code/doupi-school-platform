@@ -458,9 +458,6 @@ CREATE TABLE `edu_goods` (
   CONSTRAINT `ck_edu_goods_0` CHECK (stock_qty_base >= 0),
   CONSTRAINT `ck_edu_goods_1` CHECK (conversion_rate > 0),
   CONSTRAINT `ck_edu_goods_2` CHECK (remain_sheets >= 0 AND remain_sheets < conversion_rate),
-  CONSTRAINT `fk_ref_022` FOREIGN KEY (`goods_id`) REFERENCES `edu_goods` (
-    `goods_id`
-  ) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT `fk_ref_023` FOREIGN KEY (`supplier_id`) REFERENCES `edu_supplier` (
     `supplier_id`
   ) ON DELETE RESTRICT ON UPDATE RESTRICT
@@ -561,6 +558,10 @@ CREATE TABLE `doupi_recruit_appointment` (
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP() COMMENT '创建时间',
   `update_by` VARCHAR(64) COLLATE utf8mb4_unicode_ci DEFAULT '' COMMENT '更新者',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP() ON UPDATE CURRENT_TIMESTAMP() COMMENT '更新时间',
+  invitation_id BIGINT NULL COMMENT '真实扫码邀请来源，历史为空',
+  inviter_user_id BIGINT NULL COMMENT '邀请员工快照，不等于接待人',
+  INDEX idx_appointment_invitation(invitation_id),
+  INDEX idx_appointment_capacity(campus_id,visit_date,time_slot,status,appointment_id),
   PRIMARY KEY (`appointment_id`),
   UNIQUE `uk_appointment_no` (
     `appointment_no`
@@ -588,16 +589,7 @@ CREATE TABLE `doupi_recruit_appointment` (
   INDEX `idx_appointment_visitor` (`visitor_identity_id`, `appointment_id`),
   INDEX `idx_appointment_teacher` (`assigned_teacher_user_id`, `status`, `visit_on`),
   INDEX `idx_appointment_owner` (`openid`, `appointment_id`),
-  INDEX `idx_appointment_code` (`campus_id`, `check_in_code`, `status`),
-  CONSTRAINT `fk_ref_083` FOREIGN KEY (`assigned_teacher_user_id`) REFERENCES `sys_user` (
-    `user_id`
-  ) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT `fk_ref_084` FOREIGN KEY (`verifier_user_id`) REFERENCES `sys_user` (
-    `user_id`
-  ) ON DELETE RESTRICT ON UPDATE RESTRICT,
-  CONSTRAINT `fk_ref_100` FOREIGN KEY (`visitor_identity_id`) REFERENCES `sys_external_identity` (
-    `identity_id`
-  ) ON DELETE RESTRICT ON UPDATE RESTRICT
+  INDEX `idx_appointment_code` (`campus_id`, `check_in_code`, `status`)
 )
 ENGINE=InnoDB
 DEFAULT CHARACTER SET=utf8mb4

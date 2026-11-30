@@ -6,6 +6,7 @@
     "pages/appointment-list/appointment-list",
     "pages/appointment-notice/appointment-notice",
     "pages/campus-detail/campus-detail",
+    "pages/article-detail/article-detail",
     "pages/about/about",
     "pages/profile/profile",
     "pages/settings/settings",
@@ -49,7 +50,9 @@
   "preloadRule": {
     "pages/profile/profile": {
       "network": "all",
-      "packages": ["admin"]
+      "packages": [
+        "admin"
+      ]
     }
   },
   "window": {

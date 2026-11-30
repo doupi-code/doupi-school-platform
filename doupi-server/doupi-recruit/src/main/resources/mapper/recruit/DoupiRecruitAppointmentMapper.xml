@@ -37,9 +37,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         from doupi_recruit_appointment
     </sql>
 
+    <sql id="staffScope">
+        <choose><when test="params.allCampuses == true">AND 1=1</when><otherwise>
+            AND (assigned_teacher_user_id=#{params.staffUser}
+            <if test="params.scopeDepartments != null and !params.scopeDepartments.isEmpty()">
+                OR campus_id IN (SELECT campus_id FROM recruit_campus_scope WHERE dept_id IN
+                <foreach collection="params.scopeDepartments" item="dept" open="(" separator="," close=")">#{dept}</foreach>)
+            </if>)
+        </otherwise></choose>
+    </sql>
     <select id="selectDoupiRecruitAppointmentList" parameterType="com.doupi.recruit.domain.DoupiRecruitAppointment" resultMap="DoupiRecruitAppointmentResult">
         <include refid="selectDoupiRecruitAppointmentVo"/>
-        <where>  
+        <where>
+            <include refid="staffScope"/>
             <if test="appointmentNo != null and appointmentNo != ''"> and appointment_no like concat('%', #{appointmentNo}, '%')</if>
             <if test="status != null and status != ''"> and status = #{status}</if>
             <if test="parentName != null and parentName != ''"> and parent_name like concat('%', #{parentName}, '%')</if>
@@ -71,17 +81,18 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <select id="countByStatus" resultType="map">
-        select status, count(1) as total from doupi_recruit_appointment group by status
+        select status, count(1) as total from doupi_recruit_appointment WHERE 1=1 <include refid="staffScope"/> group by status
     </select>
 
     <select id="countByGrade" resultType="map">
-        select student_grade as grade, count(1) as total from doupi_recruit_appointment group by student_grade
+        select student_grade as grade, count(1) as total from doupi_recruit_appointment WHERE 1=1 <include refid="staffScope"/> group by student_grade
     </select>
 
     <select id="countByVisitDate" resultType="map">
         select visit_date as visitDate, count(1) as total 
         from doupi_recruit_appointment 
         where 1=1
+        <include refid="staffScope"/>
         <if test="startDate != null and startDate != ''"> and visit_date &gt;= #{startDate}</if>
         <if test="endDate != null and endDate != ''"> and visit_date &lt;= #{endDate}</if>
         group by visit_date

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.doupi.recruit.mapper.MiniPublicMapper">
+    <select id="config" resultType="string">SELECT config_value FROM doupi_recruit_config WHERE config_key=#{key}</select>
+    <sql id="publicCampus">campus_id,campus_name,title,summary,address,contact_phone,cover_image,
+        DATE_FORMAT(update_time,'%Y-%m-%dT%H:%i:%s+08:00') AS update_time</sql>
+    <select id="campuses" resultType="map">SELECT <include refid="publicCampus"/> FROM doupi_recruit_campus WHERE published=1 ORDER BY sort_order,campus_id</select>
+    <select id="campus" resultType="map">SELECT <include refid="publicCampus"/>,intro,latitude,longitude FROM doupi_recruit_campus WHERE campus_id=#{id} AND published=1</select>
+    <select id="banners" resultType="map">SELECT banner_id,title,image_url FROM doupi_recruit_banner WHERE status='active' ORDER BY sort_order,banner_id</select>
+</mapper>

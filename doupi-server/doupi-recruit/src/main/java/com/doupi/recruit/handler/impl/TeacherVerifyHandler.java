@@ -69,11 +69,6 @@ public class TeacherVerifyHandler extends AbstractWxActionHandler
         {
             throw new IllegalArgumentException("核销码无效或预约记录不存在");
         }
-        if ("VERIFIED".equalsIgnoreCase(existing.getStatus()))
-        {
-            throw new IllegalStateException("该预约此前已完成核销，请勿重复核销！");
-        }
-
         boolean ok = appointmentService.verifyAppointment(code, verifier);
         if (!ok)
         {
@@ -84,7 +79,7 @@ public class TeacherVerifyHandler extends AbstractWxActionHandler
         res.put("success", true);
         res.put("message", "核销成功");
         res.put("verifier", verifier);
-        res.put("appointment", existing);
+        res.put("appointment", appointmentService.selectDoupiRecruitAppointmentByCheckInCode(code));
         return res;
     }
 }

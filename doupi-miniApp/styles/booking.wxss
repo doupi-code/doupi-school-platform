@@ -1,0 +1,12 @@
+page { background: #f5f6f8; color: #202d40; }
+.booking-page { padding: 32rpx 28rpx 80rpx; }
+.booking-title { font-size: 44rpx; font-weight: 600; margin-bottom: 16rpx; }
+.booking-heading { font-size: 32rpx; font-weight: 600; margin-bottom: 18rpx; }
+.booking-note { color: #64748b; font-size: 26rpx; line-height: 1.7; margin: 18rpx 0; }
+.booking-card { background: #fff; border-radius: 20rpx; padding: 28rpx; margin: 24rpx 0; line-height: 1.9; word-break: break-all; }
+.booking-card label { display: block; margin: 20rpx 0; font-size: 28rpx; }
+.booking-card input, .booking-card textarea { padding: 20rpx 0; border-bottom: 1rpx solid #e5eaf0; width: 100%; }
+.booking-field { padding: 24rpx 0; border-bottom: 1rpx solid #e5eaf0; }
+.booking-error { background: #fff0ee; color: #a52923; border-radius: 14rpx; padding: 24rpx; margin: 20rpx 0; line-height: 1.7; }
+.booking-card text { white-space: pre-wrap; }
+.booking-card button { margin-top: 16rpx; }

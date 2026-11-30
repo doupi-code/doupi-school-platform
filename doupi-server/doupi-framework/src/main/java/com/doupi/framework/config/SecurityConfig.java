@@ -98,9 +98,14 @@ public class SecurityConfig
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             // 注解标记允许匿名访问的url
             .authorizeHttpRequests((requests) -> {
+                // The old capability console has neither business ownership nor safe public contracts.
+                // Deny before annotation-derived allow rules, including authenticated visitor tokens.
+                requests.requestMatchers("/common/capability/**").denyAll();
                 permitAllUrl.getUrls().forEach(url -> requests.requestMatchers(url).permitAll());
                 // 对于登录login 注册register 验证码captchaImage 微信分发网关/api/wx/dispatcher 数据大屏/screen/** 官网公开接口/api/public/** 允许公开入口
                 requests.requestMatchers("/login", "/register", "/captchaImage", "/screen/**", "/api/public/**").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/v1/public/site", "/api/v1/public/articles", "/api/v1/public/articles/*",
+                            "/api/v1/public/pages", "/api/v1/public/pages/*", "/api/v1/public/campuses", "/api/v1/public/campuses/*", "/api/v1/public/appointment-rules").permitAll()
                     // The dispatcher checks each action before invoking a handler.
                     .requestMatchers(HttpMethod.POST, "/api/wx/dispatcher", "/api/v1/wx/dispatcher", "/api/v1/auth/wechat",
                             "/api/v1/auth/wechat/phone", "/api/v1/auth/sms/code", "/api/v1/auth/sms/login").permitAll()

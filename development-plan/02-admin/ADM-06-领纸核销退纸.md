@@ -354,9 +354,6 @@ CREATE TABLE `edu_goods` (
   CONSTRAINT `ck_edu_goods_0` CHECK (stock_qty_base >= 0),
   CONSTRAINT `ck_edu_goods_1` CHECK (conversion_rate > 0),
   CONSTRAINT `ck_edu_goods_2` CHECK (remain_sheets >= 0 AND remain_sheets < conversion_rate),
-  CONSTRAINT `fk_ref_022` FOREIGN KEY (`goods_id`) REFERENCES `edu_goods` (
-    `goods_id`
-  ) ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT `fk_ref_023` FOREIGN KEY (`supplier_id`) REFERENCES `edu_supplier` (
     `supplier_id`
   ) ON DELETE RESTRICT ON UPDATE RESTRICT

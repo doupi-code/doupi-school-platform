@@ -28,9 +28,9 @@ public interface DoupiRecruitAppointmentMapper
 
     public int deleteDoupiRecruitAppointmentByIds(Long[] appointmentIds);
 
-    public List<Map<String, Object>> countByStatus();
+    public List<Map<String, Object>> countByStatus(@Param("params") Map<String,Object> scope);
 
-    public List<Map<String, Object>> countByGrade();
+    public List<Map<String, Object>> countByGrade(@Param("params") Map<String,Object> scope);
 
-    public List<Map<String, Object>> countByVisitDate(@Param("startDate") String startDate, @Param("endDate") String endDate);
+    public List<Map<String, Object>> countByVisitDate(@Param("startDate") String startDate, @Param("endDate") String endDate, @Param("params") Map<String,Object> scope);
 }

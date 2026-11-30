@@ -31,6 +31,9 @@ public class DoupiSchoolPublicController extends BaseController
     private static final Logger log = LoggerFactory.getLogger(DoupiSchoolPublicController.class);
 
     @Autowired
+    private com.doupi.cms.service.PublicCmsService publicContent;
+
+    @Autowired
     private IDoupiSchoolPortalService portalService;
 
     @Autowired
@@ -43,7 +46,7 @@ public class DoupiSchoolPublicController extends BaseController
     @GetMapping("/site")
     public AjaxResult getSite()
     {
-        return AjaxResult.success(portalService.getSiteInfo());
+        return AjaxResult.success(publicContent.site().get("config"));
     }
 
     /**
@@ -53,75 +56,7 @@ public class DoupiSchoolPublicController extends BaseController
     @PostMapping("/bookings")
     public AjaxResult submitBooking(@RequestBody Map<String, Object> req)
     {
-        String phone = (String) req.get("phone");
-        if (StringUtils.isEmpty(phone) || !phone.matches("^1[3-9]\\d{9}$"))
-        {
-            return AjaxResult.error(40001, "请提供正确的11位家长手机号码");
-        }
-
-        String student = (String) req.get("student");
-        String parent = (String) req.get("parent");
-        Object scoreObj = req.get("score");
-        String type = (String) req.get("type");
-        String preferredDate = (String) req.get("preferredDate");
-        String trackInterest = (String) req.get("trackInterest");
-        String remark = (String) req.get("remark");
-
-        // 生成规范预约单号与6位核销码
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMddHHmmss");
-        String appointmentNo = "AP" + sdf.format(new Date()) + (int)((Math.random() * 900) + 100);
-        String checkInCode = String.valueOf((int)((Math.random() * 9 + 1) * 100000));
-
-        DoupiRecruitAppointment appt = new DoupiRecruitAppointment();
-        appt.setAppointmentNo(appointmentNo);
-        appt.setParentPhone(phone.trim());
-        appt.setParentName(StringUtils.isNotEmpty(parent) ? parent.trim() : "家长");
-        appt.setStudentName(StringUtils.isNotEmpty(student) ? student.trim() : "学生");
-        appt.setStudentGender("男");
-        
-        String scoreStr = scoreObj != null ? String.valueOf(scoreObj).trim() : "";
-        appt.setStudentGrade(StringUtils.isNotEmpty(scoreStr) ? "高考复读 (高考" + scoreStr + "分)" : "复读部");
-        appt.setCurrentSchool("往届/应届高中");
-        appt.setCampusId("default");
-        appt.setCampusName("汉外华襄校区");
-        
-        if (StringUtils.isNotEmpty(preferredDate))
-        {
-            appt.setVisitDate(preferredDate);
-        }
-        else
-        {
-            SimpleDateFormat dateFmt = new SimpleDateFormat("yyyy-MM-dd");
-            Calendar cal = Calendar.getInstance();
-            cal.add(Calendar.DAY_OF_YEAR, 1);
-            appt.setVisitDate(dateFmt.format(cal.getTime()));
-        }
-        
-        appt.setTimeSlot(StringUtils.isNotEmpty(type) ? type : "上午 09:00 - 11:30");
-        appt.setCheckInCode(checkInCode);
-        appt.setStatus("PENDING");
-
-        StringBuilder sb = new StringBuilder();
-        if (StringUtils.isNotEmpty(type)) sb.append("预约方式: ").append(type).append(" | ");
-        if (StringUtils.isNotEmpty(scoreStr)) sb.append("高考分: ").append(scoreStr).append(" | ");
-        if (StringUtils.isNotEmpty(trackInterest)) sb.append("意向方向: ").append(trackInterest).append(" | ");
-        if (StringUtils.isNotEmpty(remark)) sb.append("家长备注: ").append(remark);
-        appt.setRemark(sb.toString());
-
-        log.info("[官网预约提交] 手机号: {}, 学生: {}, 单号: {}", phone, student, appointmentNo);
-
-        int rows = appointmentService.insertDoupiRecruitAppointment(appt);
-        if (rows > 0)
-        {
-            Map<String, Object> data = new HashMap<>();
-            data.put("appointmentId", appt.getAppointmentId());
-            data.put("appointmentNo", appointmentNo);
-            data.put("checkInCode", checkInCode);
-            data.put("visitDate", appt.getVisitDate());
-            data.put("message", "预约已成功提交，招生老师将尽快与您电话联系！");
-            return AjaxResult.success(data);
-        }
-        return AjaxResult.error(50000, "预约提交失败，请稍后重试或拨打咨询电话");
+        throw new com.doupi.common.exception.ServiceException("预约入口已升级，请使用学校小程序本人预约", 410);
     }
 
     /**
@@ -131,32 +66,7 @@ public class DoupiSchoolPublicController extends BaseController
     @GetMapping("/bookings/query")
     public AjaxResult queryBookings(@RequestParam("phone") String phone)
     {
-        if (StringUtils.isEmpty(phone))
-        {
-            return AjaxResult.error(40001, "手机号不能为空");
-        }
-        DoupiRecruitAppointment param = new DoupiRecruitAppointment();
-        param.setParentPhone(phone.trim());
-        List<DoupiRecruitAppointment> list = appointmentService.selectDoupiRecruitAppointmentList(param);
-        
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (DoupiRecruitAppointment item : list)
-        {
-            Map<String, Object> map = new HashMap<>();
-            map.put("appointmentId", item.getAppointmentId());
-            map.put("appointmentNo", item.getAppointmentNo());
-            map.put("studentName", item.getStudentName());
-            map.put("parentName", item.getParentName());
-            map.put("campusName", item.getCampusName());
-            map.put("visitDate", item.getVisitDate());
-            map.put("timeSlot", item.getTimeSlot());
-            map.put("status", item.getStatus());
-            map.put("checkInCode", item.getCheckInCode());
-            map.put("teacherName", item.getTeacherName());
-            map.put("createTime", item.getCreateTime());
-            result.add(map);
-        }
-        return AjaxResult.success(result);
+        throw new com.doupi.common.exception.ServiceException("手机号不能作为查单凭证，请使用本人预约", 410);
     }
 
     /**
@@ -196,7 +106,7 @@ public class DoupiSchoolPublicController extends BaseController
                                   @RequestParam(value = "page", defaultValue = "1") Integer page,
                                   @RequestParam(value = "pageSize", defaultValue = "20") Integer pageSize)
     {
-        return AjaxResult.success(portalService.getArticles(kind, category, page, pageSize));
+        return AjaxResult.success(publicContent.articles(kind == null ? "updates" : kind, 0, Math.min(pageSize == null ? 20 : pageSize, 50)).get("items"));
     }
 
     /**
@@ -207,7 +117,7 @@ public class DoupiSchoolPublicController extends BaseController
     public AjaxResult getArticleDetail(@PathVariable("kind") String kind,
                                        @PathVariable("id") String id)
     {
-        Map<String, Object> article = portalService.getArticleDetail(kind, id);
+        Map<String, Object> article = publicContent.article(Long.parseLong(id));
         if (article == null)
         {
             return AjaxResult.error(40401, "未找到该资讯或公告");
