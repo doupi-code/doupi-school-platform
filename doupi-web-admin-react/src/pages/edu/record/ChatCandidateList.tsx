@@ -32,7 +32,7 @@ export default function ChatCandidateList({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: compact ? 4 : 8 }}>
         {compact && (
           <span style={{ fontSize: 11, color: '#595959', fontWeight: 600 }}>
-            待登记候选任务（共 {tasks.length} 条，当前第 {selected + 1} 条）:
+            待登记记录（共 {tasks.length} 条，当前第 {selected + 1} 条）：
           </span>
         )}
         {tasks.length > pageSize && (

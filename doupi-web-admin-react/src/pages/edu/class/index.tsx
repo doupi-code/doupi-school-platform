@@ -4,7 +4,9 @@ import type { ProColumns, ActionType } from '@ant-design/pro-components';
 import { Button, Form, Input, InputNumber, message, Modal, Popconfirm, Select, Space, Tag } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined, UserOutlined } from '@ant-design/icons';
 import Authorized from '@/components/Authorized';
-import DraftNoticeAlert from '@/components/DraftNoticeAlert';
+import DraftNoticeAlert, { type DraftNoticeState } from '@/components/DraftNoticeAlert';
+import { confirmCloseWithDraft } from '@/components/DraftNoticeAlert/confirmClose';
+import PageDraftBanner from '@/components/DraftNoticeAlert/PageDraftBanner';
 import { FormDraftUtil } from '@/utils/formDraft';
 import {
   listClass,
@@ -23,17 +25,32 @@ const ClassPage: React.FC = () => {
   const [form] = Form.useForm();
 
   // 草稿状态
-  const [draftNotice, setDraftNotice] = useState<{ visible: boolean; timeText: string } | null>(null);
+  const [draftNotice, setDraftNotice] = useState<DraftNoticeState | null>(null);
   const [discardLoading, setDiscardLoading] = useState(false);
 
   const triggerSaveClassDraft = (values?: any) => {
     const current = values || form.getFieldsValue();
     const targetId = editingId ? editingId : 'create';
-    FormDraftUtil.saveDraft('edu_class', targetId, current);
+    FormDraftUtil.saveDraft('edu_class', targetId, current, undefined, current?.className);
     const d = FormDraftUtil.getDraft('edu_class', targetId);
     if (d) {
-      setDraftNotice({ visible: true, timeText: d.timeText });
+      setDraftNotice({ visible: true, timeText: d.timeText, mode: 'autosaved' });
     }
+  };
+
+  const handleCloseModal = () => {
+    confirmCloseWithDraft({
+      hasDraft: !!draftNotice?.visible,
+      isEdit: !!editingId,
+      onKeepAndClose: () => setModalOpen(false),
+      onDiscardAndClose: () => {
+        const targetId = editingId ? editingId : 'create';
+        FormDraftUtil.clearDraft('edu_class', targetId);
+        setDraftNotice(null);
+        form.resetFields();
+        setModalOpen(false);
+      },
+    });
   };
 
   // 加载系统教师列表，用于班主任下拉选择
@@ -58,10 +75,10 @@ const ClassPage: React.FC = () => {
 
     // 检查是否有未保存草稿
     const draft = FormDraftUtil.getDraft('edu_class', 'create');
-    if (draft && draft.formValues && draft.formValues.className) {
+    if (draft && draft.formValues) {
       form.setFieldsValue(draft.formValues);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('检测到未保存的新增班级草稿，已为您自动恢复！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未提交的填写内容');
     } else {
       form.setFieldsValue({ grade: '高一', studentNum: 45 });
       setDraftNotice(null);
@@ -77,8 +94,8 @@ const ClassPage: React.FC = () => {
     const draft = FormDraftUtil.getDraft('edu_class', record.classId);
     if (draft && draft.formValues) {
       form.setFieldsValue(draft.formValues);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('已恢复该班级未保存的草稿数据！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未保存的修改');
     } else {
       try {
         const res: any = await getClass(record.classId);
@@ -116,9 +133,9 @@ const ClassPage: React.FC = () => {
         form.setFieldsValue({ grade: '高一', studentNum: 45 });
       }
       if (editingId) {
-        message.success('已丢弃本地草稿，已恢复为数据库数据！');
+        message.success('已丢弃暂存内容，已恢复为原内容');
       } else {
-        message.success('已丢弃本地草稿，已刷新到未填写状态！');
+        message.success('已丢弃暂存内容，表单已清空');
       }
     } catch (e) {
       message.error('刷新失败');
@@ -256,6 +273,19 @@ const ClassPage: React.FC = () => {
 
   return (
     <PageContainer header={{ title: '班级档案管理' }}>
+      <PageDraftBanner
+        pageKey="edu_class"
+        hidden={modalOpen}
+        createLabel="新增班级"
+        itemLabel="班级档案"
+        onResume={(item) => {
+          if (item.isCreate) {
+            handleAdd();
+          } else {
+            void handleEdit({ classId: Number(item.recordId), ...(item.draft?.formValues || {}) });
+          }
+        }}
+      />
       <ProTable
         actionRef={actionRef}
         columns={columns}
@@ -295,13 +325,14 @@ const ClassPage: React.FC = () => {
         title={editingId ? '修改班级档案' : '新增班级档案'}
         open={modalOpen}
         onOk={handleSave}
-        onCancel={() => setModalOpen(false)}
+        onCancel={handleCloseModal}
         destroyOnHidden={false}
         width={560}
       >
         <DraftNoticeAlert
           visible={!!draftNotice?.visible}
           timeText={draftNotice?.timeText}
+          mode={draftNotice?.mode}
           onDiscard={handleDiscardDraft}
           loading={discardLoading}
           isEdit={!!editingId}

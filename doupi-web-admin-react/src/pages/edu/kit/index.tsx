@@ -33,7 +33,9 @@ import {
   TeamOutlined,
 } from '@ant-design/icons';
 import Authorized from '@/components/Authorized';
-import DraftNoticeAlert from '@/components/DraftNoticeAlert';
+import DraftNoticeAlert, { type DraftNoticeState } from '@/components/DraftNoticeAlert';
+import { confirmCloseWithDraft } from '@/components/DraftNoticeAlert/confirmClose';
+import PageDraftBanner from '@/components/DraftNoticeAlert/PageDraftBanner';
 import { listKit, getKit, addKit, updateKit, delKit } from '@/api/edu/kit';
 import { listGoods } from '@/api/stock/goods';
 import { FormDraftUtil } from '@/utils/formDraft';
@@ -60,7 +62,7 @@ const EduKitPage: React.FC = () => {
   const [currentKitId, setCurrentKitId] = useState<number | null>(null);
 
   // 草稿提示状态
-  const [draftNotice, setDraftNotice] = useState<{ visible: boolean; timeText: string } | null>(null);
+  const [draftNotice, setDraftNotice] = useState<DraftNoticeState | null>(null);
   const [discardLoading, setDiscardLoading] = useState(false);
 
   // 详情弹窗
@@ -85,11 +87,26 @@ const EduKitPage: React.FC = () => {
     const currentValues = fields || form.getFieldsValue();
     const currentItems = items !== undefined ? items : itemList;
     const targetId = isEdit ? currentKitId : 'create';
-    FormDraftUtil.saveDraft('edu_kit', targetId, currentValues, currentItems);
+    FormDraftUtil.saveDraft('edu_kit', targetId, currentValues, currentItems, currentValues?.kitName);
     const d = FormDraftUtil.getDraft('edu_kit', targetId);
     if (d) {
-      setDraftNotice({ visible: true, timeText: d.timeText });
+      setDraftNotice({ visible: true, timeText: d.timeText, mode: 'autosaved' });
     }
+  };
+
+  const handleCloseModal = () => {
+    confirmCloseWithDraft({
+      hasDraft: !!draftNotice?.visible,
+      isEdit,
+      onKeepAndClose: () => setModalOpen(false),
+      onDiscardAndClose: () => {
+        const targetId = isEdit ? currentKitId : 'create';
+        FormDraftUtil.clearDraft('edu_kit', targetId);
+        setDraftNotice(null);
+        form.resetFields();
+        setModalOpen(false);
+      },
+    });
   };
 
   const handleOpenAdd = () => {
@@ -97,13 +114,13 @@ const EduKitPage: React.FC = () => {
     setCurrentKitId(null);
     form.resetFields();
 
-    // 优先检测是否有未保存的本地草稿
+    // 优先检测是否有未保存的本地暂存
     const draft = FormDraftUtil.getDraft('edu_kit', 'create');
-    if (draft && (draft.formValues?.kitName || (draft.extraData && draft.extraData.length > 0))) {
+    if (draft && (draft.formValues || (draft.extraData && draft.extraData.length > 0))) {
       form.setFieldsValue(draft.formValues);
       setItemList(draft.extraData || []);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('检测到未保存的新建草稿，已为您自动恢复！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未提交的填写内容');
     } else {
       setItemList([
         {
@@ -137,8 +154,8 @@ const EduKitPage: React.FC = () => {
       if (draft) {
         form.setFieldsValue(draft.formValues);
         setItemList(draft.extraData || []);
-        setDraftNotice({ visible: true, timeText: draft.timeText });
-        message.info('已恢复该套装上次未保存的草稿数据！');
+        setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+        message.info('已恢复上次未保存的修改');
       } else {
         form.setFieldsValue({
           kitName: data.kitName,
@@ -232,12 +249,12 @@ const EduKitPage: React.FC = () => {
         ]);
       }
       if (isEdit) {
-        message.success('已丢弃本地草稿，已恢复为数据库数据！');
+        message.success('已丢弃暂存内容，已恢复为原内容');
       } else {
-        message.success('已丢弃本地草稿，已刷新到未填写状态！');
+        message.success('已丢弃暂存内容，表单已清空');
       }
     } catch (e: any) {
-      message.error(e.message || '刷新数据库数据失败');
+      message.error(e.message || '恢复原内容失败');
     } finally {
       setDiscardLoading(false);
     }
@@ -504,6 +521,19 @@ const EduKitPage: React.FC = () => {
           '预先定义成套发放的标准物资套餐（如新入职教师办公套件、学生选科全套课本教材），日常领物时一键套用带出全套清单，极大提升教务发货效率',
       }}
     >
+      <PageDraftBanner
+        pageKey="edu_kit"
+        hidden={modalOpen}
+        createLabel="新建物资套装"
+        itemLabel="物资套装"
+        onResume={(item) => {
+          if (item.isCreate) {
+            handleOpenAdd();
+          } else {
+            void handleOpenEdit({ kitId: Number(item.recordId), ...(item.draft?.formValues || {}) });
+          }
+        }}
+      />
       <ProTable
         actionRef={actionRef}
         rowKey="kitId"
@@ -553,9 +583,9 @@ const EduKitPage: React.FC = () => {
         width={980}
         centered
         destroyOnHidden={false}
-        onCancel={() => setModalOpen(false)}
+        onCancel={handleCloseModal}
         footer={[
-          <Button key="cancel" onClick={() => setModalOpen(false)}>
+          <Button key="cancel" onClick={handleCloseModal}>
             取消
           </Button>,
           <Button key="submit" type="primary" onClick={handleSaveKit}>
@@ -568,6 +598,7 @@ const EduKitPage: React.FC = () => {
           <DraftNoticeAlert
             visible={!!draftNotice?.visible}
             timeText={draftNotice?.timeText}
+            mode={draftNotice?.mode}
             onDiscard={handleDiscardDraft}
             loading={discardLoading}
             isEdit={isEdit}

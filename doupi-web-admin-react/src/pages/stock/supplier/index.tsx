@@ -4,7 +4,9 @@ import type { ProColumns, ActionType } from '@ant-design/pro-components';
 import { Button, Form, Input, message, Modal, Popconfirm, Space, Tooltip } from 'antd';
 import { PlusOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons';
 import Authorized from '@/components/Authorized';
-import DraftNoticeAlert from '@/components/DraftNoticeAlert';
+import DraftNoticeAlert, { type DraftNoticeState } from '@/components/DraftNoticeAlert';
+import { confirmCloseWithDraft } from '@/components/DraftNoticeAlert/confirmClose';
+import PageDraftBanner from '@/components/DraftNoticeAlert/PageDraftBanner';
 import { FormDraftUtil } from '@/utils/formDraft';
 import {
   listSupplier,
@@ -21,17 +23,32 @@ const SupplierPage: React.FC = () => {
   const [form] = Form.useForm();
 
   // 草稿状态
-  const [draftNotice, setDraftNotice] = useState<{ visible: boolean; timeText: string } | null>(null);
+  const [draftNotice, setDraftNotice] = useState<DraftNoticeState | null>(null);
   const [discardLoading, setDiscardLoading] = useState(false);
 
   const triggerSaveSupplierDraft = (values?: any) => {
     const current = values || form.getFieldsValue();
     const targetId = editingId ? editingId : 'create';
-    FormDraftUtil.saveDraft('stock_supplier', targetId, current);
+    FormDraftUtil.saveDraft('stock_supplier', targetId, current, undefined, current?.supplierName);
     const d = FormDraftUtil.getDraft('stock_supplier', targetId);
     if (d) {
-      setDraftNotice({ visible: true, timeText: d.timeText });
+      setDraftNotice({ visible: true, timeText: d.timeText, mode: 'autosaved' });
     }
+  };
+
+  const handleCloseModal = () => {
+    confirmCloseWithDraft({
+      hasDraft: !!draftNotice?.visible,
+      isEdit: !!editingId,
+      onKeepAndClose: () => setModalOpen(false),
+      onDiscardAndClose: () => {
+        const targetId = editingId ? editingId : 'create';
+        FormDraftUtil.clearDraft('stock_supplier', targetId);
+        setDraftNotice(null);
+        form.resetFields();
+        setModalOpen(false);
+      },
+    });
   };
 
   const handleAdd = () => {
@@ -40,10 +57,10 @@ const SupplierPage: React.FC = () => {
 
     // 检查是否有未保存草稿
     const draft = FormDraftUtil.getDraft('stock_supplier', 'create');
-    if (draft && draft.formValues && draft.formValues.supplierName) {
+    if (draft && draft.formValues) {
       form.setFieldsValue(draft.formValues);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('检测到未保存的供应商草稿，已为您自动恢复！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未提交的填写内容');
     } else {
       setDraftNotice(null);
     }
@@ -58,8 +75,8 @@ const SupplierPage: React.FC = () => {
     const draft = FormDraftUtil.getDraft('stock_supplier', record.supplierId);
     if (draft && draft.formValues) {
       form.setFieldsValue(draft.formValues);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('已恢复该供应商未保存的草稿数据！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未保存的修改');
     } else {
       try {
         const res: any = await getSupplier(record.supplierId);
@@ -88,9 +105,9 @@ const SupplierPage: React.FC = () => {
         form.resetFields();
       }
       if (editingId) {
-        message.success('已丢弃本地草稿，已恢复为数据库数据！');
+        message.success('已丢弃暂存内容，已恢复为原内容');
       } else {
-        message.success('已丢弃本地草稿，已刷新到未填写状态！');
+        message.success('已丢弃暂存内容，表单已清空');
       }
     } catch (e) {
       message.error('刷新失败');
@@ -194,6 +211,19 @@ const SupplierPage: React.FC = () => {
 
   return (
     <PageContainer header={{ title: '供应商信息' }}>
+      <PageDraftBanner
+        pageKey="stock_supplier"
+        hidden={modalOpen}
+        createLabel="新增供应商"
+        itemLabel="供应商"
+        onResume={(item) => {
+          if (item.isCreate) {
+            handleAdd();
+          } else {
+            void handleEdit({ supplierId: Number(item.recordId), ...(item.draft?.formValues || {}) });
+          }
+        }}
+      />
       <ProTable
         actionRef={actionRef}
         columns={columns}
@@ -233,13 +263,14 @@ const SupplierPage: React.FC = () => {
         title={editingId ? '修改供应商' : '新增供应商'}
         open={modalOpen}
         onOk={handleSave}
-        onCancel={() => setModalOpen(false)}
+        onCancel={handleCloseModal}
         destroyOnHidden={false}
         width={560}
       >
         <DraftNoticeAlert
           visible={!!draftNotice?.visible}
           timeText={draftNotice?.timeText}
+          mode={draftNotice?.mode}
           onDiscard={handleDiscardDraft}
           loading={discardLoading}
           isEdit={!!editingId}

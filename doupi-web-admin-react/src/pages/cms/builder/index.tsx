@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { PageContainer } from '@ant-design/pro-components';
 import { getClientBaseUrl, getClientPageUrl } from '@/utils/env';
 import {
+  Alert,
   Card,
   Row,
   Col,
@@ -169,6 +170,7 @@ const PageBuilderPage: React.FC = () => {
   const [device, setDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   // 添加新区块弹窗
   const [addModalVisible, setAddModalVisible] = useState(false);
@@ -220,6 +222,7 @@ const PageBuilderPage: React.FC = () => {
         }));
         setSections(parsed);
         setSelectedIndex(0);
+        setHasUnsavedChanges(false);
         setTimeout(() => broadcastToCanvas(parsed), 300);
         return;
       }
@@ -240,6 +243,7 @@ const PageBuilderPage: React.FC = () => {
     ];
     setSections(fallbackList);
     setSelectedIndex(0);
+    setHasUnsavedChanges(false);
     setTimeout(() => broadcastToCanvas(fallbackList), 300);
   };
 
@@ -270,6 +274,7 @@ const PageBuilderPage: React.FC = () => {
     next[index] = temp;
     setSections(next);
     setSelectedIndex(index - 1);
+    setHasUnsavedChanges(true);
     broadcastToCanvas(next);
   };
 
@@ -282,6 +287,7 @@ const PageBuilderPage: React.FC = () => {
     next[index] = temp;
     setSections(next);
     setSelectedIndex(index + 1);
+    setHasUnsavedChanges(true);
     broadcastToCanvas(next);
   };
 
@@ -290,6 +296,7 @@ const PageBuilderPage: React.FC = () => {
     const next = [...sections];
     next[index].isVisible = next[index].isVisible === 1 ? 0 : 1;
     setSections(next);
+    setHasUnsavedChanges(true);
     broadcastToCanvas(next);
   };
 
@@ -298,6 +305,7 @@ const PageBuilderPage: React.FC = () => {
     const next = sections.filter((_, i) => i !== index);
     setSections(next);
     setSelectedIndex(0);
+    setHasUnsavedChanges(true);
     broadcastToCanvas(next);
   };
 
@@ -316,6 +324,7 @@ const PageBuilderPage: React.FC = () => {
     setSections(next);
     setSelectedIndex(next.length - 1);
     setAddModalVisible(false);
+    setHasUnsavedChanges(true);
     broadcastToCanvas(next);
     message.success(`已添加「${newSection.sectionName}」区块`);
   };
@@ -329,11 +338,12 @@ const PageBuilderPage: React.FC = () => {
       [field]: val,
     };
     setSections(next);
+    setHasUnsavedChanges(true);
     broadcastToCanvas(next);
   };
 
   // 批量保存区块排版
-  const handleSaveAll = async () => {
+  const handleSaveAll = async (): Promise<boolean> => {
     setSaving(true);
     try {
       const payload = sections.map((sec, idx) => ({
@@ -343,12 +353,74 @@ const PageBuilderPage: React.FC = () => {
         contentData: JSON.stringify(sec.content || {}),
       }));
       await savePageSections(currentPageId, payload);
+      setHasUnsavedChanges(false);
       message.success(`「${currentPageName}」所有区块排版与内容已成功保存！`);
+      return true;
     } catch (e: any) {
       message.error(e.message || '保存失败');
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  // 放弃当前未保存的修改，恢复上次保存的区块内容
+  const handleDiscardChanges = async () => {
+    await fetchSections(currentPageId);
+    message.success('已丢弃未保存的修改，已恢复为上次保存的内容');
+  };
+
+  // 切换页面前如存在未保存修改，提供三选一确认
+  const handleSwitchPageWithConfirm = (nextPageId: number) => {
+    if (nextPageId === currentPageId) return;
+    const applySwitch = () => {
+      setCurrentPageId(nextPageId);
+      const p = pages.find((item) => item.pageId === nextPageId);
+      if (p) {
+        setCurrentSlug(p.pageSlug || '/');
+        setCurrentPageName(p.pageName);
+      }
+    };
+    if (!hasUnsavedChanges) {
+      applySwitch();
+      return;
+    }
+    let modalRef: ReturnType<typeof Modal.confirm> | null = null;
+    modalRef = Modal.confirm({
+      title: '切换页面前要保存当前修改吗？',
+      content: (
+        <div style={{ lineHeight: 1.7 }}>
+          <div>「{currentPageName}」有尚未保存的区块修改，直接切换将会丢失：</div>
+          <div style={{ marginTop: 6, color: '#595959', fontSize: 13 }}>
+            <div>• 保存草稿并切换：先保存当前页面草稿，再切换到目标页面。</div>
+            <div>• 丢弃修改并切换：放弃当前未保存的修改，直接切换。</div>
+          </div>
+        </div>
+      ),
+      okText: '保存草稿并切换',
+      cancelText: '留在当前页',
+      onOk: async () => {
+        const ok = await handleSaveAll();
+        if (ok) applySwitch();
+      },
+      footer: (_, { OkBtn, CancelBtn }) => (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+          <CancelBtn />
+          <Button
+            danger
+            onClick={() => {
+              modalRef?.destroy();
+              setHasUnsavedChanges(false);
+              applySwitch();
+              message.info('已丢弃未保存的修改');
+            }}
+          >
+            丢弃修改并切换
+          </Button>
+          <OkBtn />
+        </div>
+      ),
+    });
   };
 
   // 一键正式发布上线
@@ -514,14 +586,7 @@ const PageBuilderPage: React.FC = () => {
                   <Select
                     style={{ width: 260 }}
                     value={currentPageId}
-                    onChange={(val) => {
-                      setCurrentPageId(val);
-                      const p = pages.find((item) => item.pageId === val);
-                      if (p) {
-                        setCurrentSlug(p.pageSlug || '/');
-                        setCurrentPageName(p.pageName);
-                      }
-                    }}
+                    onChange={handleSwitchPageWithConfirm}
                     options={pages.map((p) => ({
                       label: `${p.pageName} (${p.pageSlug})`,
                       value: p.pageId,
@@ -532,6 +597,20 @@ const PageBuilderPage: React.FC = () => {
               </Col>
               <Col>
                 <Space>
+                  {hasUnsavedChanges && (
+                    <Popconfirm
+                      title="确认丢弃当前未保存的修改？"
+                      description="丢弃后将恢复为上次已保存的区块内容。"
+                      okText="确认丢弃"
+                      cancelText="继续编辑"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={handleDiscardChanges}
+                    >
+                      <Button danger icon={<ReloadOutlined />}>
+                        放弃修改
+                      </Button>
+                    </Popconfirm>
+                  )}
                   <Button
                     icon={<SaveOutlined />}
                     loading={saving}
@@ -551,6 +630,22 @@ const PageBuilderPage: React.FC = () => {
               </Col>
             </Row>
           </Card>
+
+          {hasUnsavedChanges && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16, borderRadius: 8 }}
+              title={
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <span>
+                    <b style={{ color: '#0958d9' }}>当前页面有未保存的草稿修改：</b>
+                    点击「保存区块草稿」可保存进度，或点击「放弃修改」恢复为上次保存的内容。
+                  </span>
+                </div>
+              }
+            />
+          )}
 
           <Row gutter={16}>
             {/* 左侧：区块排版流与属性编辑 */}

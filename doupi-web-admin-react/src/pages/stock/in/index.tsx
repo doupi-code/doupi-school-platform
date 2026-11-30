@@ -29,7 +29,9 @@ import {
   EyeOutlined,
 } from '@ant-design/icons';
 import Authorized from '@/components/Authorized';
-import DraftNoticeAlert from '@/components/DraftNoticeAlert';
+import DraftNoticeAlert, { type DraftNoticeState } from '@/components/DraftNoticeAlert';
+import { confirmCloseWithDraft } from '@/components/DraftNoticeAlert/confirmClose';
+import PageDraftBanner from '@/components/DraftNoticeAlert/PageDraftBanner';
 import { useUserStore } from '@/store/useUserStore';
 import { listIn, getIn, addIn, delIn, cancelIn } from '@/api/stock/in';
 import { listSupplier } from '@/api/stock/supplier';
@@ -48,7 +50,7 @@ const StockInPage: React.FC = () => {
   const [form] = Form.useForm();
 
   // 草稿状态
-  const [draftNotice, setDraftNotice] = useState<{ visible: boolean; timeText: string } | null>(null);
+  const [draftNotice, setDraftNotice] = useState<DraftNoticeState | null>(null);
   const [discardLoading, setDiscardLoading] = useState(false);
 
   // 基础数据
@@ -62,11 +64,27 @@ const StockInPage: React.FC = () => {
   const triggerSaveInDraft = (fields?: any, curItems?: any[]) => {
     const currentValues = fields || form.getFieldsValue();
     const targetItems = curItems !== undefined ? curItems : items;
-    FormDraftUtil.saveDraft('stock_in', 'create', currentValues, targetItems);
+    const supplierName = supplierList.find((s) => s.supplierId === currentValues?.supplierId)?.supplierName;
+    FormDraftUtil.saveDraft('stock_in', 'create', currentValues, targetItems, supplierName);
     const d = FormDraftUtil.getDraft('stock_in', 'create');
     if (d) {
-      setDraftNotice({ visible: true, timeText: d.timeText });
+      setDraftNotice({ visible: true, timeText: d.timeText, mode: 'autosaved' });
     }
+  };
+
+  const handleCloseModal = () => {
+    confirmCloseWithDraft({
+      hasDraft: !!draftNotice?.visible,
+      isEdit: false,
+      onKeepAndClose: () => setModalOpen(false),
+      onDiscardAndClose: () => {
+        FormDraftUtil.clearDraft('stock_in', 'create');
+        setDraftNotice(null);
+        setItems([]);
+        form.resetFields();
+        setModalOpen(false);
+      },
+    });
   };
 
   useEffect(() => {
@@ -82,11 +100,11 @@ const StockInPage: React.FC = () => {
     form.resetFields();
     // 检查是否有未保存草稿
     const draft = FormDraftUtil.getDraft('stock_in', 'create');
-    if (draft && (draft.formValues?.supplierId || (draft.extraData && draft.extraData.length > 0))) {
+    if (draft && (draft.formValues || (draft.extraData && draft.extraData.length > 0))) {
       form.setFieldsValue(draft.formValues);
       setItems(draft.extraData || []);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('检测到未保存的采购入库单草稿，已为您自动恢复！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未提交的填写内容');
     } else {
       setItems([]);
       form.setFieldsValue({
@@ -111,7 +129,7 @@ const StockInPage: React.FC = () => {
         inTime: dayjs().format('YYYY-MM-DD'),
         operator: currentNickName || currentUserName || '管理员',
       });
-      message.success('已丢弃本地草稿，已刷新到未填写状态！');
+      message.success('已丢弃暂存内容，表单已清空');
     } catch (e: any) {
       message.error(e.message || '刷新失败');
     } finally {
@@ -413,6 +431,13 @@ const StockInPage: React.FC = () => {
 
   return (
     <PageContainer header={{ title: '采购入库管理' }}>
+      <PageDraftBanner
+        pageKey="stock_in"
+        hidden={modalOpen}
+        createLabel="新增采购入库单"
+        itemLabel="采购入库单"
+        onResume={() => handleOpenAdd()}
+      />
       <ProTable
         actionRef={actionRef}
         columns={columns}
@@ -458,9 +483,9 @@ const StockInPage: React.FC = () => {
         centered
         open={modalOpen}
         destroyOnHidden={false}
-        onCancel={() => setModalOpen(false)}
+        onCancel={handleCloseModal}
         footer={[
-          <Button key="cancel" onClick={() => setModalOpen(false)}>
+          <Button key="cancel" onClick={handleCloseModal}>
             取消
           </Button>,
           <Button key="submit" type="primary" icon={<SaveOutlined />} onClick={handleSaveIn}>
@@ -472,6 +497,7 @@ const StockInPage: React.FC = () => {
           <DraftNoticeAlert
             visible={!!draftNotice?.visible}
             timeText={draftNotice?.timeText}
+            mode={draftNotice?.mode}
             onDiscard={handleDiscardDraft}
             loading={discardLoading}
             isEdit={false}

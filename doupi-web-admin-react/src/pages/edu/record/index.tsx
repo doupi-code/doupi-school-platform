@@ -80,7 +80,9 @@ import {
   FileSearchOutlined,
 } from '@ant-design/icons';
 import Authorized from '@/components/Authorized';
-import DraftNoticeAlert from '@/components/DraftNoticeAlert';
+import DraftNoticeAlert, { type DraftNoticeState } from '@/components/DraftNoticeAlert';
+import { confirmCloseWithDraft } from '@/components/DraftNoticeAlert/confirmClose';
+import PageDraftBanner from '@/components/DraftNoticeAlert/PageDraftBanner';
 import ImageUpload from '@/components/ImageUpload';
 import FileUpload from '@/components/FileUpload';
 import { useUserStore } from '@/store/useUserStore';
@@ -485,7 +487,7 @@ const PrintRecordPage: React.FC = () => {
   const [answerPageCount, setAnswerPageCount] = useState<number>(1);
   const [answerPrintCount, setAnswerPrintCount] = useState<number>(2);
   const [answerPrintSide, setAnswerPrintSide] = useState<string>('1');
-  const [draftNotice, setDraftNotice] = useState<{ visible: boolean; timeText: string } | null>(null);
+  const [draftNotice, setDraftNotice] = useState<DraftNoticeState | null>(null);
   const [discardLoading, setDiscardLoading] = useState(false);
   const [currentEditRecord, setCurrentEditRecord] = useState<any>(null);
 
@@ -621,10 +623,11 @@ const PrintRecordPage: React.FC = () => {
       return;
     }
     const targetId = isEdit ? editId : 'create';
-    FormDraftUtil.saveDraft('edu_record', targetId, current);
+    const recordLabel = current?.printName || (isEdit ? currentEditRecord?.printName : undefined);
+    FormDraftUtil.saveDraft('edu_record', targetId, current, undefined, recordLabel);
     const d = FormDraftUtil.getDraft('edu_record', targetId);
     if (d) {
-      setDraftNotice({ visible: true, timeText: d.timeText });
+      setDraftNotice({ visible: true, timeText: d.timeText, mode: 'autosaved' });
     }
   };
 
@@ -994,7 +997,7 @@ const PrintRecordPage: React.FC = () => {
       setOcrResult((previous) => mergeSessions(previous, incoming));
       setPreviewTaskIndex(0);
       message.success(
-        `已完成 ${readRes.conversations.length} 个联系人会话解析，生成 ${incoming.taskList.length} 条登记候选！请逐条核对确认`
+        `已完成 ${readRes.conversations.length} 个联系人会话解析，识别出 ${incoming.taskList.length} 条待登记记录，请逐条核对确认`
       );
       setTimeout(() => {
         exportStep2CardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1019,7 +1022,7 @@ const PrintRecordPage: React.FC = () => {
       ...ocrResult,
       taskList: updatedTaskList,
     });
-    message.info(nextSkipped ? `已跳过候选【${target.printName || '未命名材料'}】，不会登记` : `已恢复候选【${target.printName || '未命名材料'}】`);
+    message.info(nextSkipped ? `已跳过【${target.printName || '未命名材料'}】，不会登记` : `已恢复【${target.printName || '未命名材料'}】为待登记`);
   };
 
   // 已登记候选显式点击“选择重印”：解除已登记锁定并标记 reprintConfirmed = true，允许用户重新核对并保存为新登记
@@ -1070,10 +1073,10 @@ const PrintRecordPage: React.FC = () => {
     });
     const nextIdx = findNextPendingTaskIndex(updatedTaskList, currentTaskIndex);
     if (nextIdx !== -1) {
-      message.info(`已跳过【${currentTask.printName || '当前候选'}】，自动载入下一条候选`, 2.5);
+      message.info(`已跳过【${currentTask.printName || '当前记录'}】，自动切换至下一条待登记记录`, 2.5);
       applyTaskToForm(updatedTaskList[nextIdx], nextIdx, updatedTaskList.length, updatedTaskList);
     } else {
-      message.info(`已跳过【${currentTask.printName || '当前候选'}】，队列中已无待登记候选`, 2.5);
+      message.info(`已跳过【${currentTask.printName || '当前记录'}】，已无其他待登记记录`, 2.5);
       setModalOpen(false);
     }
   };
@@ -1106,9 +1109,9 @@ const PrintRecordPage: React.FC = () => {
     setIsManualReplacingAttachment(false);
     setModalTitle('新增印刷登记（自动生成耗材出库单联动扣库存）');
 
-    // 检查是否有未保存的新增草稿
+    // 检查是否有未保存的新增暂存
     const draft = FormDraftUtil.getDraft('edu_record', 'create');
-    if (draft && draft.formValues && (draft.formValues.printName || draft.formValues.teacherId)) {
+    if (draft && draft.formValues) {
       const isDraftSplit = !!draft.formValues.splitAnswer;
       setSplitAnswer(isDraftSplit);
       setAnswerPageCount(draft.formValues.answerPageCount || 1);
@@ -1120,8 +1123,8 @@ const PrintRecordPage: React.FC = () => {
       });
       const sheets = computePreviewSheets(draft.formValues, isDraftSplit, null);
       setPreviewTotalSheets(sheets);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('检测到未保存的新增草稿，已为您自动恢复！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未提交的填写内容');
     } else {
       setSplitAnswer(false);
       setAnswerPageCount(1);
@@ -1182,8 +1185,8 @@ const PrintRecordPage: React.FC = () => {
           recPreview
         )
       );
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('已恢复该登记记录未保存的草稿数据！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未保存的修改');
     } else {
       const defaultGoodsId = record.paperGoodsId || findGoodsByPaperType(record.paperType || 'A4', paperGoodsList);
       form.setFieldsValue({
@@ -1257,9 +1260,9 @@ const PrintRecordPage: React.FC = () => {
         setPreviewTotalSheets(calculateTotalSheets(1, 1, '1', DEFAULT_TEMPLATE_PAPER_COUNT, DEFAULT_PREVIEW_PAPER_COUNT));
       }
       if (isEdit) {
-        message.success('已丢弃本地草稿，已恢复为数据库数据！');
+        message.success('已丢弃暂存内容，已恢复为原内容');
       } else {
-        message.success('已丢弃本地草稿，已刷新到未填写状态！');
+        message.success('已丢弃暂存内容，表单已清空');
       }
     } catch (e: any) {
       message.error(e.message || '刷新失败');
@@ -1352,7 +1355,7 @@ const PrintRecordPage: React.FC = () => {
       return;
     }
     if (task.skipped) {
-      message.info('该条候选已标记为跳过，如需登记请先点击「取消跳过」');
+      message.info('该条记录已标记为跳过，如需登记请先点击「恢复登记」');
       return;
     }
     if (activeTaskIdRef.current && modalOpen) taskDraftsRef.current.set(activeTaskIdRef.current, form.getFieldsValue(true));
@@ -1739,7 +1742,7 @@ const PrintRecordPage: React.FC = () => {
             return;
           } else {
             message.success(
-              `【${cleanName}】试卷与答案已成功拆分登记！队列中任务已全部完成！`
+              `【${cleanName}】试卷与答案已成功拆分登记！本次导入的印刷记录已全部完成！`
             );
             setModalOpen(false);
             setOcrResult(null);
@@ -1826,7 +1829,7 @@ const PrintRecordPage: React.FC = () => {
             return;
           } else {
             message.success(
-              `【${values.printName}】登记成功！队列中所有识别出的任务均已全部登记完成！`
+              `【${values.printName}】登记成功！本次导入的所有印刷记录已全部登记完成！`
             );
             setModalOpen(false);
             setOcrResult(null);
@@ -2060,7 +2063,7 @@ const PrintRecordPage: React.FC = () => {
     setOcrResult(previous => mergeSessions(previous, incoming));
     setPreviewTaskIndex(0);
     setTextModalOpen(true);
-    message.success(`已保留 ${incoming.taskList.length} 条候选，请对照当天聊天核对`);
+    message.success(`已识别出 ${incoming.taskList.length} 条待登记记录，请对照当天聊天核对`);
   };
   const parseScreenshotFile = async (file: File) => {
     setParsingText(true);
@@ -2083,7 +2086,7 @@ const PrintRecordPage: React.FC = () => {
         const analysis = await analyzeDocumentIntoCache(file);
         if (analysis?.parseable && analysis.pageCount && !/\.xlsx?$/i.test(file.name)) item.pageCount = Number(analysis.pageCount);
         if (analysis?.sourcePaperType) item.sourcePaperType = analysis.sourcePaperType;
-      } catch { message.warning(`${file.name} 上传失败，候选已保留，可稍后补传`); }
+      } catch { message.warning(`${file.name} 上传失败，该条记录已保留，可稍后补传`); }
       uploaded.push(item);
     }
     setSessionAttachments(previous => [...previous, ...uploaded]);
@@ -2724,84 +2727,179 @@ const PrintRecordPage: React.FC = () => {
     });
   }, [exportSession, exportSearchKeyword, exportRegisteredFilter, exportHideEmpty, exportHideBusiness, exportOnlySelected, exportSelectedIds]);
 
-  // 关闭/退出登记弹窗前，自动妥善暂存草稿，多任务队列存在未登记时友好确认防误触
+  // 清空本次微信批量导入的临时登记进度（已登记成功的记录不受影响）
+  const clearWechatImportSession = () => {
+    setOcrResult(null);
+    taskDraftsRef.current.clear();
+    taskRulesRef.current.clear();
+    activeTaskIdRef.current = undefined;
+    sourcePageInfoRef.current = null;
+    setCurrentTaskIndex(0);
+    setPreviewTaskIndex(0);
+    setSessionAttachments([]);
+  };
+
+  // 微信批量导入相关弹窗统一的关闭确认：提供「继续处理 / 丢弃并退出 / 暂存并退出」三选一
+  const confirmCloseWechatImportModal = (onCloseModal: () => void, stayText = '继续填写') => {
+    const pendingCount = ocrResult?.taskList?.filter((t) => !t.alreadyRegistered && !t.skipped)?.length || 0;
+    if (!ocrResult || pendingCount <= 0) {
+      onCloseModal();
+      return;
+    }
+    let confirmModal: ReturnType<typeof Modal.confirm> | null = null;
+    confirmModal = Modal.confirm({
+      title: `还有 ${pendingCount} 条印刷记录未登记`,
+      content: (
+        <div style={{ lineHeight: 1.7 }}>
+          <div>本次从微信导入的印刷记录还有 {pendingCount} 条尚未登记，退出前请选择处理方式：</div>
+          <div style={{ marginTop: 6, color: '#595959', fontSize: 13 }}>
+            <div>• 暂存并退出：保留当前进度，稍后可在列表顶部点击「继续登记」接着处理。</div>
+            <div>• 丢弃并退出：清除剩余未登记的临时记录（已登记成功的记录不受影响）。</div>
+          </div>
+        </div>
+      ),
+      okText: '暂存并退出',
+      cancelText: stayText,
+      onOk: () => {
+        onCloseModal();
+        message.info('已暂存登记进度，可在顶部点击「继续登记」恢复');
+      },
+      footer: (_, { OkBtn, CancelBtn }) => (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+          <CancelBtn />
+          <Button
+            danger
+            onClick={() => {
+              confirmModal?.destroy();
+              clearWechatImportSession();
+              onCloseModal();
+              message.info('已丢弃剩余未登记的微信导入记录');
+            }}
+          >
+            丢弃并退出
+          </Button>
+          <OkBtn />
+        </div>
+      ),
+    });
+  };
+
+  // 关闭/退出登记弹窗前，明确区分「继续填写 / 丢弃并退出 / 暂存并退出」
   const handleModalCancel = () => {
     if (saveLockRef.current) return;
     if (activeTaskIdRef.current) {
       taskDraftsRef.current.set(activeTaskIdRef.current, form.getFieldsValue(true));
     }
-    const pendingCount = ocrResult?.taskList?.filter((t) => !t.alreadyRegistered && !t.skipped)?.length || 0;
-    if (ocrResult && pendingCount > 0) {
-      Modal.confirm({
-        title: '暂存当前候选并退出？',
-        content: `当前微信队列中还有 ${pendingCount} 条未登记候选。退出后登记进度已为您完整暂存，您随时可以在页面顶部点击「继续微信登记」一键恢复。`,
-        okText: '暂存退出',
-        cancelText: '继续留在本页',
-        onOk: () => {
+    if (ocrResult) {
+      confirmCloseWechatImportModal(() => setModalOpen(false), '继续填写');
+      return;
+    }
+
+    if (draftNotice?.visible) {
+      confirmCloseWithDraft({
+        hasDraft: true,
+        isEdit,
+        onKeepAndClose: () => setModalOpen(false),
+        onDiscardAndClose: () => {
+          const targetId = isEdit ? editId : 'create';
+          FormDraftUtil.clearDraft('edu_record', targetId);
+          setDraftNotice(null);
+          form.resetFields();
           setModalOpen(false);
         },
       });
-    } else {
-      setModalOpen(false);
+      return;
     }
+
+    setModalOpen(false);
   };
 
   return (
     <PageContainer header={{ title: '文印智能登记管理' }}>
+      <PageDraftBanner
+        pageKey="edu_record"
+        hidden={modalOpen || textModalOpen || exportModalOpen}
+        createLabel="新增印刷登记"
+        itemLabel="印刷登记"
+        onResume={async (item) => {
+          if (item.isCreate) {
+            await handleOpenAdd();
+          } else {
+            try {
+              const res: any = await getRecord(Number(item.recordId));
+              if (res?.data) {
+                await handleOpenEdit(res.data);
+                return;
+              }
+            } catch {
+              // 兜底直接用本地暂存打开
+            }
+            await handleOpenEdit({ printId: Number(item.recordId), ...(item.draft?.formValues || {}) });
+          }
+        }}
+      />
       {ocrResult && ocrResult.taskList && ocrResult.taskList.length > 0 && !modalOpen && !textModalOpen && !exportModalOpen && (
         <Alert
           type="info"
           showIcon
           style={{ marginBottom: 16, border: '1px solid #91caff', background: '#e6f4ff' }}
-          message={
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <span>
-                <b style={{ color: '#0958d9' }}>📑 微信智能导入候选队列暂存中：</b>
-                共 {ocrResult.taskList.length} 条候选（当前停留在第 {currentTaskIndex + 1} 条
-                【{ocrResult.taskList[currentTaskIndex]?.printName || '待登记任务'}】，已登记 {ocrResult.taskList.filter(t=>t.alreadyRegistered).length} 条，跳过 {ocrResult.taskList.filter(t=>t.skipped).length} 条，剩余 {ocrResult.taskList.filter(t=>!t.alreadyRegistered && !t.skipped).length} 条待处理）。
-              </span>
-              <Space size={8}>
-                <Button
-                  type="primary"
-                  size="small"
-                  onClick={() => {
-                    const task = ocrResult.taskList[currentTaskIndex] || ocrResult.taskList[0];
-                    applyTaskToForm(task, currentTaskIndex, ocrResult.taskList.length);
-                    setModalOpen(true);
-                  }}
-                >
-                  继续逐条登记（第 {currentTaskIndex + 1} 条）
-                </Button>
-                <Button
-                  size="small"
-                  onClick={() => {
-                    setTextModalOpen(true);
-                  }}
-                >
-                  查看全部候选列表
-                </Button>
-                <Button
-                  size="small"
-                  danger
-                  onClick={() => {
-                    Modal.confirm({
-                      title: '清空当前微信候选队列？',
-                      content: '清空后已登记的记录不受影响，但未登记的候选进度将被清除。确定要清空吗？',
-                      okText: '确认清空',
-                      cancelText: '取消',
-                      onOk: () => {
-                        setOcrResult(null);
-                        taskDraftsRef.current.clear();
-                        message.info('已清空暂存队列');
-                      },
-                    });
-                  }}
-                >
-                  清空队列
-                </Button>
-              </Space>
-            </div>
-          }
+          title={(() => {
+            const totalCount = ocrResult.taskList.length;
+            const registeredCount = ocrResult.taskList.filter((t) => t.alreadyRegistered).length;
+            const skippedCount = ocrResult.taskList.filter((t) => t.skipped).length;
+            const pendingCount = ocrResult.taskList.filter((t) => !t.alreadyRegistered && !t.skipped).length;
+            const currentTaskName = ocrResult.taskList[currentTaskIndex]?.printName || '未命名印刷任务';
+            return (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span>
+                  <b style={{ color: '#0958d9' }}>有未完成的微信导入登记：</b>
+                  共 {totalCount} 条，还剩 {pendingCount} 条待登记（已登记 {registeredCount} 条
+                  {skippedCount > 0 ? `，已跳过 ${skippedCount} 条` : ''}），当前停留在第 {currentTaskIndex + 1} 条
+                  【{currentTaskName}】。
+                </span>
+                <Space size={8}>
+                  <Button
+                    type="primary"
+                    size="small"
+                    onClick={() => {
+                      const task = ocrResult.taskList[currentTaskIndex] || ocrResult.taskList[0];
+                      applyTaskToForm(task, currentTaskIndex, ocrResult.taskList.length);
+                      setModalOpen(true);
+                    }}
+                  >
+                    继续登记
+                  </Button>
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      setTextModalOpen(true);
+                    }}
+                  >
+                    查看全部列表
+                  </Button>
+                  <Button
+                    size="small"
+                    danger
+                    onClick={() => {
+                      Modal.confirm({
+                        title: '确认丢弃未完成的微信导入记录？',
+                        content: '已登记成功的记录不受影响，尚未登记的临时记录和填写进度将被清除。',
+                        okText: '确认丢弃',
+                        cancelText: '先保留',
+                        okButtonProps: { danger: true },
+                        onOk: () => {
+                          clearWechatImportSession();
+                          message.info('已丢弃暂存的微信导入记录');
+                        },
+                      });
+                    }}
+                  >
+                    丢弃全部
+                  </Button>
+                </Space>
+              </div>
+            );
+          })()}
         />
       )}
       {renderSortBar()}
@@ -2987,6 +3085,7 @@ const PrintRecordPage: React.FC = () => {
         <DraftNoticeAlert
           visible={!!draftNotice?.visible}
           timeText={draftNotice?.timeText}
+          mode={draftNotice?.mode}
           onDiscard={handleDiscardDraft}
           loading={discardLoading}
           isEdit={isEdit}
@@ -3877,7 +3976,17 @@ const PrintRecordPage: React.FC = () => {
         </div>
       </Modal>
 
-      <Modal title="微信聊天记录智能预填" open={textModalOpen} maskClosable={false} keyboard={false} width={900} style={{top:12,paddingBottom:0}} styles={{body:{maxHeight:'calc(100dvh - 110px)',overflowY:'auto'}}} onCancel={()=>setTextModalOpen(false)} footer={null}>
+      <Modal
+        title="微信聊天记录智能预填"
+        open={textModalOpen}
+        maskClosable={false}
+        keyboard={false}
+        width={900}
+        style={{ top: 12, paddingBottom: 0 }}
+        styles={{ body: { maxHeight: 'calc(100dvh - 110px)', overflowY: 'auto' } }}
+        onCancel={() => confirmCloseWechatImportModal(() => setTextModalOpen(false), '留在当前页')}
+        footer={null}
+      >
         <div data-testid="chat-import" onPasteCapture={handleModalPaste}>
           <TextArea rows={5} value={rawText} onChange={e=>setRawText(e.target.value)} placeholder="粘贴多天聊天记录；也可粘贴文件，未知信息稍后手动填写" />
           <Button loading={parsingText} onClick={handleParseText} style={{margin:'10px 0'}}>解析文字并加入候选</Button>
@@ -3887,11 +3996,11 @@ const PrintRecordPage: React.FC = () => {
             const file=e.target.files?.[0]; if(file) enqueueImport(()=>parseScreenshotFile(file)); e.target.value='';
           }} /></label>
           {ocrResult && <>
-            <div style={{marginBottom:12}}>共 {ocrResult.taskList.length} 条候选。未知信息留空，选择一条后对照当天全部聊天填写。</div>
+            <div style={{marginBottom:12}}>共识别出 {ocrResult.taskList.length} 条待登记记录。未识别出的项可留空，选中任意一条后对照当天聊天记录填写。</div>
             <Select
               showSearch
               optionFilterProp="label"
-              placeholder="为当前联系人的候选统一指定申请教师"
+              placeholder="为当前联系人的待登记记录统一指定申请教师"
               style={{width:350,marginBottom:12}}
               value={
                 ocrResult.taskList[previewTaskIndex]?.teacherId &&
@@ -3909,29 +4018,61 @@ const PrintRecordPage: React.FC = () => {
               onToggleSkip={handleToggleSkipCandidate}
               onReprint={handleReprintCandidate}
             />
-            <Button type="primary" onClick={()=>applyTaskToForm(ocrResult.taskList[previewTaskIndex],previewTaskIndex,ocrResult.taskList.length)}>打开当前任务并逐条登记</Button>
+            <Space style={{ marginTop: 8 }}>
+              <Button type="primary" onClick={()=>applyTaskToForm(ocrResult.taskList[previewTaskIndex],previewTaskIndex,ocrResult.taskList.length)}>打开当前任务并逐条登记</Button>
+              <Popconfirm
+                title="确认丢弃本次识别出的待登记记录？"
+                description="已登记成功的记录不受影响，未登记的临时记录将被清除。"
+                okText="确认丢弃"
+                cancelText="先保留"
+                okButtonProps={{ danger: true }}
+                onConfirm={() => {
+                  clearWechatImportSession();
+                  message.info('已丢弃本次识别出的待登记记录');
+                }}
+              >
+                <Button danger>丢弃本次导入</Button>
+              </Popconfirm>
+            </Space>
           </>}
         </div>
       </Modal>
 
       {/* 导入微信导出目录弹窗（先读导出清单选联系人，点击开始识别后才读取选中会话 messages.js） */}
       <Modal
-        title="导入微信导出目录（先选联系人，再生成登记候选）"
+        title="导入微信导出目录（先选联系人，再识别待登记记录）"
         open={exportModalOpen}
         maskClosable={false}
         keyboard={false}
         width="min(1480px, 96vw)"
         style={{ top: 12, paddingBottom: 0 }}
         styles={{ body: { maxHeight: 'calc(100dvh - 170px)', overflowY: 'auto' } }}
-        onCancel={() => setExportModalOpen(false)}
+        onCancel={() => confirmCloseWechatImportModal(() => setExportModalOpen(false), '留在当前页')}
         footer={
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
-            <Text type="secondary">{ocrResult?.taskList.length ? `已生成 ${ocrResult.taskList.length} 条候选，核对后逐条保存` : '先选择联系人，再点击“开始识别”'}</Text>
-            <Button type="primary" data-testid="open-selected-candidate-btn"
-              disabled={!ocrResult?.taskList[previewTaskIndex] || ocrResult.taskList[previewTaskIndex].alreadyRegistered || ocrResult.taskList[previewTaskIndex].skipped || exportRecognizing}
-              onClick={() => ocrResult && applyTaskToForm(ocrResult.taskList[previewTaskIndex], previewTaskIndex, ocrResult.taskList.length)}>
-              开始登记{ocrResult?.taskList.length ? `（第 ${previewTaskIndex + 1} 条）` : ''}
-            </Button>
+            <Text type="secondary">{ocrResult?.taskList.length ? `已识别出 ${ocrResult.taskList.length} 条待登记记录，核对后逐条保存` : '先选择联系人，再点击“开始识别”'}</Text>
+            <Space size={8}>
+              {ocrResult && ocrResult.taskList.length > 0 && (
+                <Popconfirm
+                  title="确认丢弃本次识别出的待登记记录？"
+                  description="已登记成功的记录不受影响，未登记的临时记录将被清除。"
+                  okText="确认丢弃"
+                  cancelText="先保留"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => {
+                    clearWechatImportSession();
+                    message.info('已丢弃本次识别出的待登记记录');
+                  }}
+                >
+                  <Button danger disabled={exportRecognizing}>丢弃本次导入</Button>
+                </Popconfirm>
+              )}
+              <Button type="primary" data-testid="open-selected-candidate-btn"
+                disabled={!ocrResult?.taskList[previewTaskIndex] || ocrResult.taskList[previewTaskIndex].alreadyRegistered || ocrResult.taskList[previewTaskIndex].skipped || exportRecognizing}
+                onClick={() => ocrResult && applyTaskToForm(ocrResult.taskList[previewTaskIndex], previewTaskIndex, ocrResult.taskList.length)}>
+                开始登记{ocrResult?.taskList.length ? `（第 ${previewTaskIndex + 1} 条）` : ''}
+              </Button>
+            </Space>
           </div>
         }
       >
@@ -4127,7 +4268,7 @@ const PrintRecordPage: React.FC = () => {
             <Card
               ref={exportStep2CardRef}
               size="small"
-              title={`第二步：逐条核对登记候选（共 ${ocrResult.taskList.length} 条，普通闲聊已留作上下文）`}
+              title={`第二步：逐条核对待登记记录（共 ${ocrResult.taskList.length} 条，普通闲聊已留作参考）`}
               extra={
                 <Button
                   type="primary"
@@ -4144,7 +4285,7 @@ const PrintRecordPage: React.FC = () => {
                 <Select
                   showSearch
                   optionFilterProp="label"
-                  placeholder="为当前选中候选所属联系人统一指定申请教师"
+                  placeholder="为当前选中记录所属联系人统一指定申请教师"
                   style={{ width: 340 }}
                   value={
                     ocrResult.taskList[previewTaskIndex]?.teacherId &&
@@ -4161,7 +4302,7 @@ const PrintRecordPage: React.FC = () => {
                   disabled={!ocrResult?.taskList[previewTaskIndex] || ocrResult.taskList[previewTaskIndex].alreadyRegistered || ocrResult.taskList[previewTaskIndex].skipped || exportRecognizing}
                   onClick={() => ocrResult && applyTaskToForm(ocrResult.taskList[previewTaskIndex], previewTaskIndex, ocrResult.taskList.length)}
                 >
-                  开启登记选中候选{ocrResult?.taskList.length ? `（第 ${previewTaskIndex + 1} 条）` : ''}
+                  开始登记当前选中记录{ocrResult?.taskList.length ? `（第 ${previewTaskIndex + 1} 条）` : ''}
                 </Button>
               </div>
               <ChatCandidateList

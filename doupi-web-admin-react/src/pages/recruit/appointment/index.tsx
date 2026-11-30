@@ -26,7 +26,9 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import Authorized from '@/components/Authorized';
-import DraftNoticeAlert from '@/components/DraftNoticeAlert';
+import DraftNoticeAlert, { type DraftNoticeState } from '@/components/DraftNoticeAlert';
+import { confirmCloseWithDraft } from '@/components/DraftNoticeAlert/confirmClose';
+import PageDraftBanner from '@/components/DraftNoticeAlert/PageDraftBanner';
 import { FormDraftUtil } from '@/utils/formDraft';
 import {
   listAppointment,
@@ -48,17 +50,32 @@ const AppointmentPage: React.FC = () => {
   const [form] = Form.useForm();
 
   // 草稿状态
-  const [draftNotice, setDraftNotice] = useState<{ visible: boolean; timeText: string } | null>(null);
+  const [draftNotice, setDraftNotice] = useState<DraftNoticeState | null>(null);
   const [discardLoading, setDiscardLoading] = useState(false);
 
   const triggerSaveAppointmentDraft = (values?: any) => {
     const current = values || form.getFieldsValue();
     const targetId = editingId ? editingId : 'create';
-    FormDraftUtil.saveDraft('recruit_appointment', targetId, current);
+    FormDraftUtil.saveDraft('recruit_appointment', targetId, current, undefined, current?.studentName);
     const d = FormDraftUtil.getDraft('recruit_appointment', targetId);
     if (d) {
-      setDraftNotice({ visible: true, timeText: d.timeText });
+      setDraftNotice({ visible: true, timeText: d.timeText, mode: 'autosaved' });
     }
+  };
+
+  const handleCloseModal = () => {
+    confirmCloseWithDraft({
+      hasDraft: !!draftNotice?.visible,
+      isEdit: !!editingId,
+      onKeepAndClose: () => setModalOpen(false),
+      onDiscardAndClose: () => {
+        const targetId = editingId ? editingId : 'create';
+        FormDraftUtil.clearDraft('recruit_appointment', targetId);
+        setDraftNotice(null);
+        form.resetFields();
+        setModalOpen(false);
+      },
+    });
   };
 
   // 指派教师弹窗
@@ -80,10 +97,10 @@ const AppointmentPage: React.FC = () => {
 
     // 检查是否有未保存草稿
     const draft = FormDraftUtil.getDraft('recruit_appointment', 'create');
-    if (draft && draft.formValues && (draft.formValues.studentName || draft.formValues.parentPhone)) {
+    if (draft && draft.formValues) {
       form.setFieldsValue(draft.formValues);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('检测到未保存的访校预约草稿，已为您自动恢复！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未提交的填写内容');
     } else {
       form.setFieldsValue({
         studentGender: '男',
@@ -105,8 +122,8 @@ const AppointmentPage: React.FC = () => {
     const draft = FormDraftUtil.getDraft('recruit_appointment', record.appointmentId);
     if (draft && draft.formValues) {
       form.setFieldsValue(draft.formValues);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('已恢复该访校预约未保存的草稿数据！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未保存的修改');
     } else {
       try {
         const res: any = await getAppointment(record.appointmentId);
@@ -145,9 +162,9 @@ const AppointmentPage: React.FC = () => {
         });
       }
       if (editingId) {
-        message.success('已丢弃本地草稿，已恢复为数据库数据！');
+        message.success('已丢弃暂存内容，已恢复为原内容');
       } else {
-        message.success('已丢弃本地草稿，已刷新到未填写状态！');
+        message.success('已丢弃暂存内容，表单已清空');
       }
     } catch (e) {
       message.error('刷新失败');
@@ -390,6 +407,19 @@ const AppointmentPage: React.FC = () => {
 
   return (
     <PageContainer header={{ title: '访校预约管理台账' }}>
+      <PageDraftBanner
+        pageKey="recruit_appointment"
+        hidden={modalOpen}
+        createLabel="新增访校预约"
+        itemLabel="访校预约"
+        onResume={(item) => {
+          if (item.isCreate) {
+            handleAdd();
+          } else {
+            void handleEdit({ appointmentId: Number(item.recordId), ...(item.draft?.formValues || {}) });
+          }
+        }}
+      />
       <ProTable
         actionRef={actionRef}
         columns={columns}
@@ -428,13 +458,14 @@ const AppointmentPage: React.FC = () => {
         title={modalTitle}
         open={modalOpen}
         onOk={handleSave}
-        onCancel={() => setModalOpen(false)}
+        onCancel={handleCloseModal}
         width={720}
         destroyOnHidden={false}
       >
         <DraftNoticeAlert
           visible={!!draftNotice?.visible}
           timeText={draftNotice?.timeText}
+          mode={draftNotice?.mode}
           onDiscard={handleDiscardDraft}
           loading={discardLoading}
           isEdit={!!editingId}

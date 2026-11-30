@@ -34,7 +34,9 @@ import {
   StarOutlined,
 } from '@ant-design/icons';
 import Authorized from '@/components/Authorized';
-import DraftNoticeAlert from '@/components/DraftNoticeAlert';
+import DraftNoticeAlert, { type DraftNoticeState } from '@/components/DraftNoticeAlert';
+import { confirmCloseWithDraft } from '@/components/DraftNoticeAlert/confirmClose';
+import PageDraftBanner from '@/components/DraftNoticeAlert/PageDraftBanner';
 import { FormDraftUtil } from '@/utils/formDraft';
 import {
   listCelebration,
@@ -126,17 +128,32 @@ const CelebrationPage: React.FC = () => {
   };
 
   // 草稿状态
-  const [draftNotice, setDraftNotice] = useState<{ visible: boolean; timeText: string } | null>(null);
+  const [draftNotice, setDraftNotice] = useState<DraftNoticeState | null>(null);
   const [discardLoading, setDiscardLoading] = useState(false);
 
   const triggerSaveCelebrationDraft = (values?: any) => {
     const current = values || form.getFieldsValue();
     const targetId = editingId ? editingId : 'create';
-    FormDraftUtil.saveDraft('edu_celebration', targetId, current);
+    FormDraftUtil.saveDraft('edu_celebration', targetId, current, undefined, current?.studentName);
     const d = FormDraftUtil.getDraft('edu_celebration', targetId);
     if (d) {
-      setDraftNotice({ visible: true, timeText: d.timeText });
+      setDraftNotice({ visible: true, timeText: d.timeText, mode: 'autosaved' });
     }
+  };
+
+  const handleCloseModal = () => {
+    confirmCloseWithDraft({
+      hasDraft: !!draftNotice?.visible,
+      isEdit: !!editingId,
+      onKeepAndClose: () => setModalOpen(false),
+      onDiscardAndClose: () => {
+        const targetId = editingId ? editingId : 'create';
+        FormDraftUtil.clearDraft('edu_celebration', targetId);
+        setDraftNotice(null);
+        form.resetFields();
+        setModalOpen(false);
+      },
+    });
   };
 
   const handleAdd = () => {
@@ -145,10 +162,10 @@ const CelebrationPage: React.FC = () => {
 
     // 检查是否有未保存草稿
     const draft = FormDraftUtil.getDraft('edu_celebration', 'create');
-    if (draft && draft.formValues && draft.formValues.studentName) {
+    if (draft && draft.formValues) {
       form.setFieldsValue(draft.formValues);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('检测到未保存的新增草稿，已为您自动恢复！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未提交的填写内容');
     } else {
       const defaultBatch = (selectedBatch && selectedBatch !== '__ALL__')
         ? selectedBatch
@@ -172,8 +189,8 @@ const CelebrationPage: React.FC = () => {
     const draft = FormDraftUtil.getDraft('edu_celebration', record.celebrationId);
     if (draft && draft.formValues) {
       form.setFieldsValue(draft.formValues);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('已恢复该学子记录未保存的草稿数据！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未保存的修改');
     } else {
       try {
         const res: any = await getCelebration(record.celebrationId);
@@ -213,9 +230,9 @@ const CelebrationPage: React.FC = () => {
         });
       }
       if (editingId) {
-        message.success('已丢弃本地草稿，已恢复为数据库数据！');
+        message.success('已丢弃暂存内容，已恢复为原内容');
       } else {
-        message.success('已丢弃本地草稿，已刷新到未填写状态！');
+        message.success('已丢弃暂存内容，表单已清空');
       }
     } catch (e) {
       message.error('刷新失败');
@@ -483,6 +500,19 @@ const CelebrationPage: React.FC = () => {
         subTitle: '高考学子提分风采与荣誉展播档案',
       }}
     >
+      <PageDraftBanner
+        pageKey="edu_celebration"
+        hidden={modalOpen}
+        createLabel="登记上榜学子"
+        itemLabel="学子成绩"
+        onResume={(item) => {
+          if (item.isCreate) {
+            handleAdd();
+          } else {
+            void handleEdit({ celebrationId: Number(item.recordId), ...(item.draft?.formValues || {}) });
+          }
+        }}
+      />
       {/* 考试批次快捷切换与当前考试核心操作面板 */}
       <Card
         bordered={false}
@@ -714,13 +744,14 @@ const CelebrationPage: React.FC = () => {
         title={editingId ? '修改学子成绩信息' : '登记上榜学子'}
         open={modalOpen}
         onOk={handleSave}
-        onCancel={() => setModalOpen(false)}
+        onCancel={handleCloseModal}
         destroyOnHidden={false}
         width={600}
       >
         <DraftNoticeAlert
           visible={!!draftNotice?.visible}
           timeText={draftNotice?.timeText}
+          mode={draftNotice?.mode}
           onDiscard={handleDiscardDraft}
           loading={discardLoading}
           isEdit={!!editingId}

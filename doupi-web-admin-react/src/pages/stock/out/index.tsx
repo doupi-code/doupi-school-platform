@@ -40,7 +40,9 @@ import {
   InfoCircleOutlined,
 } from '@ant-design/icons';
 import Authorized from '@/components/Authorized';
-import DraftNoticeAlert from '@/components/DraftNoticeAlert';
+import DraftNoticeAlert, { type DraftNoticeState } from '@/components/DraftNoticeAlert';
+import { confirmCloseWithDraft } from '@/components/DraftNoticeAlert/confirmClose';
+import PageDraftBanner from '@/components/DraftNoticeAlert/PageDraftBanner';
 import { useUserStore } from '@/store/useUserStore';
 import { listOut, getOut, addOut, delOut, cancelOut } from '@/api/stock/out';
 import { listGoods } from '@/api/stock/goods';
@@ -80,7 +82,7 @@ const StockOutPage: React.FC = () => {
   const [printDetailLoading, setPrintDetailLoading] = useState(false);
 
   // 草稿状态
-  const [draftNotice, setDraftNotice] = useState<{ visible: boolean; timeText: string } | null>(null);
+  const [draftNotice, setDraftNotice] = useState<DraftNoticeState | null>(null);
   const [discardLoading, setDiscardLoading] = useState(false);
 
   // 基础数据
@@ -145,11 +147,26 @@ const StockOutPage: React.FC = () => {
   const triggerSaveOutDraft = (fields?: any, curItems?: any[]) => {
     const currentValues = fields || form.getFieldsValue();
     const targetItems = curItems !== undefined ? curItems : items;
-    FormDraftUtil.saveDraft('stock_out', 'create', currentValues, targetItems);
+    FormDraftUtil.saveDraft('stock_out', 'create', currentValues, targetItems, currentValues?.receiver);
     const d = FormDraftUtil.getDraft('stock_out', 'create');
     if (d) {
-      setDraftNotice({ visible: true, timeText: d.timeText });
+      setDraftNotice({ visible: true, timeText: d.timeText, mode: 'autosaved' });
     }
+  };
+
+  const handleCloseModal = () => {
+    confirmCloseWithDraft({
+      hasDraft: !!draftNotice?.visible,
+      isEdit: false,
+      onKeepAndClose: () => setModalOpen(false),
+      onDiscardAndClose: () => {
+        FormDraftUtil.clearDraft('stock_out', 'create');
+        setDraftNotice(null);
+        setItems([]);
+        form.resetFields();
+        setModalOpen(false);
+      },
+    });
   };
 
   useEffect(() => {
@@ -168,11 +185,11 @@ const StockOutPage: React.FC = () => {
     form.resetFields();
     // 检查是否有未保存草稿
     const draft = FormDraftUtil.getDraft('stock_out', 'create');
-    if (draft && (draft.formValues?.receiver || (draft.extraData && draft.extraData.length > 0))) {
+    if (draft && (draft.formValues || (draft.extraData && draft.extraData.length > 0))) {
       form.setFieldsValue(draft.formValues);
       setItems(draft.extraData || []);
-      setDraftNotice({ visible: true, timeText: draft.timeText });
-      message.info('检测到未保存的领用出库单草稿，已为您自动恢复！');
+      setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
+      message.info('已恢复上次未提交的填写内容');
     } else {
       setItems([]);
       form.setFieldsValue({
@@ -197,7 +214,7 @@ const StockOutPage: React.FC = () => {
         outTime: dayjs().format('YYYY-MM-DD'),
         operator: currentUserName || '管理员',
       });
-      message.success('已丢弃本地草稿，已刷新到未填写状态！');
+      message.success('已丢弃暂存内容，表单已清空');
     } catch (e: any) {
       message.error(e.message || '刷新失败');
     } finally {
@@ -713,6 +730,13 @@ const StockOutPage: React.FC = () => {
 
   return (
     <PageContainer header={{ title: '领用出库管理' }}>
+      <PageDraftBanner
+        pageKey="stock_out"
+        hidden={modalOpen}
+        createLabel="新增领用出库单"
+        itemLabel="领用出库单"
+        onResume={() => handleOpenAdd()}
+      />
       <ProTable
         actionRef={actionRef}
         columns={columns}
@@ -767,9 +791,9 @@ const StockOutPage: React.FC = () => {
         centered
         open={modalOpen}
         destroyOnHidden={false}
-        onCancel={() => setModalOpen(false)}
+        onCancel={handleCloseModal}
         footer={[
-          <Button key="cancel" onClick={() => setModalOpen(false)}>
+          <Button key="cancel" onClick={handleCloseModal}>
             取消
           </Button>,
           <Button key="submit" type="primary" icon={<SaveOutlined />} onClick={handleSaveOut}>
@@ -781,6 +805,7 @@ const StockOutPage: React.FC = () => {
           <DraftNoticeAlert
             visible={!!draftNotice?.visible}
             timeText={draftNotice?.timeText}
+            mode={draftNotice?.mode}
             onDiscard={handleDiscardDraft}
             loading={discardLoading}
             isEdit={false}
