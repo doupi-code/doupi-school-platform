@@ -14,7 +14,17 @@ import {
   normalizeClassSelection,
   parseClassSelectionFromRecord,
   resolveClassPayload,
+  PRINT_PURPOSE_DICT_TYPE,
+  PRINT_COUNT_DICT_TYPE,
+  DEFAULT_PRINT_PURPOSE_OPTIONS,
+  DEFAULT_PRINT_COUNT_PRESETS,
+  parsePrintPurposeOptionsFromDict,
+  parsePrintCountPresetsFromDict,
+  mergePurposeAndRemark,
+  togglePurposeOrRemarkTag,
+  type PrintCountPreset,
 } from './printRules';
+import PrintPurposeConfigModal, { type PrintPresetTab } from './PrintPurposeConfigModal';
 import ChatCandidateList from './ChatCandidateList';
 import ChatDebugPanel from './ChatDebugPanel';
 import type { ChatDebugEntry } from './ChatDebugPanel';
@@ -83,6 +93,7 @@ import {
   WarningOutlined,
   FolderOpenOutlined,
   FileSearchOutlined,
+  SettingOutlined,
 } from '@ant-design/icons';
 import Authorized from '@/components/Authorized';
 import DraftNoticeAlert, { type DraftNoticeState } from '@/components/DraftNoticeAlert';
@@ -115,10 +126,32 @@ import {
 import { listTeacher, addTeacher } from '@/api/edu/teacher';
 import { listClass } from '@/api/edu/class';
 import { listGoods } from '@/api/stock/goods';
+import { getDicts } from '@/api/system/dict';
 import dayjs from 'dayjs';
 
 const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
+
+// 保留 Form.Item 注入的 value/onChange，同时在输入内容过长截断时鼠标悬浮展示完整文字
+const TooltipInput: React.FC<
+  React.ComponentProps<typeof Input> & { tooltip?: React.ReactNode }
+> = ({ tooltip, ...inputProps }) => (
+  <Tooltip title={tooltip} placement="topLeft" mouseEnterDelay={0.25}>
+    <span style={{ display: 'block', width: '100%' }}>
+      <Input {...inputProps} />
+    </span>
+  </Tooltip>
+);
+
+const TooltipSelect: React.FC<
+  React.ComponentProps<typeof Select> & { tooltip?: React.ReactNode }
+> = ({ tooltip, style, ...selectProps }) => (
+  <Tooltip title={tooltip} placement="topLeft" mouseEnterDelay={0.25}>
+    <span style={{ display: 'block', width: '100%' }}>
+      <Select {...selectProps} style={{ width: '100%', ...style }} />
+    </span>
+  </Tooltip>
+);
 
 // 从附件 URL 提取文件名（用于详情展示，避免整条 URL 裸露）
 const getFileName = (url?: string): string => {
@@ -292,6 +325,34 @@ const PrintRecordPage: React.FC = () => {
   // 追踪当前选中的关联用纸物品，用于动态换算库存与耗纸量
   const watchedPaperGoodsId = Form.useWatch('paperGoodsId', form);
   const watchedClassIds = Form.useWatch('classIds', form);
+  const watchedPrintName = Form.useWatch('printName', form);
+  const watchedPrintPurpose = Form.useWatch('printPurpose', form);
+  const watchedTeacherId = Form.useWatch('teacherId', form);
+  const watchedEditPurpose = Form.useWatch('printPurpose', editForm);
+
+  // 可配置的文印快捷选项（常用用途 + 常用印刷份数，同步系统字典）
+  const [purposeOptions, setPurposeOptions] = useState<string[]>(DEFAULT_PRINT_PURPOSE_OPTIONS);
+  const [printCountPresets, setPrintCountPresets] = useState<PrintCountPreset[]>(DEFAULT_PRINT_COUNT_PRESETS);
+  const [presetConfigOpen, setPresetConfigOpen] = useState(false);
+  const [presetConfigTab, setPresetConfigTab] = useState<PrintPresetTab>('purpose');
+
+  const openPresetConfig = (tab: PrintPresetTab) => {
+    setPresetConfigTab(tab);
+    setPresetConfigOpen(true);
+  };
+
+  const loadPrintPresets = async () => {
+    const [purposeRes, countRes]: any = await Promise.allSettled([
+      getDicts(PRINT_PURPOSE_DICT_TYPE),
+      getDicts(PRINT_COUNT_DICT_TYPE),
+    ]);
+    if (purposeRes.status === 'fulfilled' && Array.isArray(purposeRes.value?.data)) {
+      setPurposeOptions(parsePrintPurposeOptionsFromDict(purposeRes.value.data));
+    }
+    if (countRes.status === 'fulfilled' && Array.isArray(countRes.value?.data)) {
+      setPrintCountPresets(parsePrintCountPresetsFromDict(countRes.value.data));
+    }
+  };
   const currentPaperGoods = React.useMemo(() => {
     if (watchedPaperGoodsId == null) return undefined;
     return paperGoodsList.find((g) => String(g.goodsId) === String(watchedPaperGoodsId));
@@ -487,6 +548,7 @@ const PrintRecordPage: React.FC = () => {
 
   useEffect(() => {
     loadBaseData();
+    loadPrintPresets();
   }, []);
 
   // 计算预计耗纸张数（含模板用纸与印刷预览用纸；编辑历史记录时按该记录保存的两项数量计算）
@@ -695,18 +757,18 @@ const PrintRecordPage: React.FC = () => {
     triggerSaveRecordDraft({ ...current, printCount: count });
   };
 
-  // 快捷追加装订与加工要求备注标签
-  const handleAppendRemarkTag = (tagText: string) => {
-    const curRemark = (form.getFieldValue('remark') || '').trim();
-    if (tagText === '__CLEAR__') {
-      form.setFieldsValue({ remark: '' });
-      triggerSaveRecordDraft({ ...form.getFieldsValue(), remark: '' });
-      return;
-    }
-    if (curRemark.includes(tagText)) return;
-    const newRemark = curRemark ? `${curRemark}，${tagText}` : tagText;
-    form.setFieldsValue({ remark: newRemark });
-    triggerSaveRecordDraft({ ...form.getFieldsValue(), remark: newRemark });
+  // 快捷切换/追加用途与装订工艺标签（合并后的统一「用途与备注」字段）
+  const handleTogglePurposeTag = (tagText: string) => {
+    const curVal = form.getFieldValue('printPurpose') || '';
+    const nextVal = togglePurposeOrRemarkTag(curVal, tagText);
+    form.setFieldsValue({ printPurpose: nextVal });
+    triggerSaveRecordDraft({ ...form.getFieldsValue(), printPurpose: nextVal });
+  };
+
+  const handleToggleEditPurposeTag = (tagText: string) => {
+    const curVal = editForm.getFieldValue('printPurpose') || '';
+    const nextVal = togglePurposeOrRemarkTag(curVal, tagText);
+    editForm.setFieldsValue({ printPurpose: nextVal });
   };
 
   // 监听表单数字变化以联动计算耗纸并保存草稿
@@ -1138,6 +1200,7 @@ const PrintRecordPage: React.FC = () => {
       setAnswerPrintSide(draft.formValues.answerPrintSide || '1');
       form.setFieldsValue({
         ...draft.formValues,
+        printPurpose: mergePurposeAndRemark(draft.formValues.printPurpose || draft.formValues.purpose, draft.formValues.remark),
         classIds: parseClassSelectionFromRecord(draft.formValues, currentClassList),
         printTime: draft.formValues.printTime ? dayjs(draft.formValues.printTime) : dayjs(),
       });
@@ -1194,6 +1257,7 @@ const PrintRecordPage: React.FC = () => {
     if (draft && draft.formValues) {
       form.setFieldsValue({
         ...draft.formValues,
+        printPurpose: mergePurposeAndRemark(draft.formValues.printPurpose || draft.formValues.purpose, draft.formValues.remark),
         classIds: parseClassSelectionFromRecord(draft.formValues, classList),
         splitAnswer: false,
         printTime: draft.formValues.printTime ? dayjs(draft.formValues.printTime) : dayjs(),
@@ -1213,6 +1277,7 @@ const PrintRecordPage: React.FC = () => {
       const defaultGoodsId = record.paperGoodsId || findGoodsByPaperType(record.paperType || 'A4', paperGoodsList);
       form.setFieldsValue({
         ...record,
+        printPurpose: mergePurposeAndRemark(record.printPurpose || record.purpose, record.remark),
         classIds: parseClassSelectionFromRecord(record, classList),
         splitAnswer: false,
         operator: record.operator || currentNickName || currentUserName || 'admin',
@@ -1241,6 +1306,7 @@ const PrintRecordPage: React.FC = () => {
         const defaultGoodsId = currentEditRecord.paperGoodsId || findGoodsByPaperType(currentEditRecord.paperType || 'A4', paperGoodsList);
         form.setFieldsValue({
           ...currentEditRecord,
+          printPurpose: mergePurposeAndRemark(currentEditRecord.printPurpose || currentEditRecord.purpose, currentEditRecord.remark),
           classIds: parseClassSelectionFromRecord(currentEditRecord, classList),
           splitAnswer: false,
           operator: currentEditRecord.operator || currentNickName || currentUserName || 'admin',
@@ -1402,6 +1468,7 @@ const PrintRecordPage: React.FC = () => {
     const values:Record<string,unknown> = cachedTaskDraft
       ? {
           ...cachedTaskDraft,
+          printPurpose: mergePurposeAndRemark((cachedTaskDraft as any).printPurpose || (cachedTaskDraft as any).purpose, (cachedTaskDraft as any).remark),
           classIds: parseClassSelectionFromRecord(cachedTaskDraft as any, classList),
         }
       : {
@@ -1409,9 +1476,9 @@ const PrintRecordPage: React.FC = () => {
           grade: task.grade, classId: task.classId, className: task.className,
           classIds: parseClassSelectionFromRecord(task, classList),
           colorCategory: task.colorCategory || '黑白',
-          printPurpose: task.printPurpose || task.purpose || '',
+          printPurpose: mergePurposeAndRemark(task.printPurpose || task.purpose, task.remark),
           printCount: task.printCount ?? undefined, ...computed,
-          paperGoodsId: task.paperGoodsId || findGoodsByPaperType(computed.paperType,paperGoodsList), remark: task.remark, attachment: task.attachment,
+          paperGoodsId: task.paperGoodsId || findGoodsByPaperType(computed.paperType,paperGoodsList), remark: '', attachment: task.attachment,
           resultImg: task.resultImg, splitAnswer: false,
           operator: currentNickName || currentUserName,
           printTime: dayKey(task.timeSnippet) ? parseChatTime(task.timeSnippet, task.timeSnippet) : undefined,
@@ -1704,15 +1771,13 @@ const PrintRecordPage: React.FC = () => {
         const rawPrintName = (values.printName || '印刷资料').trim();
         const cleanName = rawPrintName.replace(/^\[(试卷|答案)\]\s*/, '');
 
-        const examRemark = values.remark
-          ? `${values.remark}（试卷答案合并文件拆分 - 试卷正文部分）`
-          : '试卷答案合并文件拆分 - 试卷正文部分';
-        const ansRemark = values.remark
-          ? `${values.remark}（试卷答案合并文件拆分 - 参考答案部分）`
-          : '试卷答案合并文件拆分 - 参考答案部分';
+        const cleanPurpose = (values.printPurpose || '').trim();
+        const examRemark = '试卷答案合并文件拆分 - 试卷正文部分';
+        const ansRemark = '试卷答案合并文件拆分 - 参考答案部分';
 
         const examPayload = {
           ...restFormValues,
+          printPurpose: cleanPurpose,
           grade,
           attachment: finalAttachment,
           printName: `[试卷] ${cleanName}`,
@@ -1736,6 +1801,7 @@ const PrintRecordPage: React.FC = () => {
 
         const ansPayload = {
           ...restFormValues,
+          printPurpose: cleanPurpose,
           grade,
           attachment: finalAttachment,
           printName: `[答案] ${cleanName}`,
@@ -1820,6 +1886,8 @@ const PrintRecordPage: React.FC = () => {
 
       const payload = {
         ...restFormValues,
+        printPurpose: (values.printPurpose || '').trim(),
+        remark: '',
         grade,
         attachment: finalAttachment,
         printTime: formattedPrintTime,
@@ -2032,7 +2100,7 @@ const PrintRecordPage: React.FC = () => {
       pageCount: record.pageCount,
       printSide: record.printSide,
       colorCategory: record.colorCategory || '黑白',
-      printPurpose: record.printPurpose || record.purpose || '',
+      printPurpose: mergePurposeAndRemark(record.printPurpose || record.purpose, record.remark),
       teacherId: record.teacherId,
       grade: record.grade,
       classId: record.classId,
@@ -2040,7 +2108,7 @@ const PrintRecordPage: React.FC = () => {
       classIds: parseClassSelectionFromRecord(record, classList),
       operator: record.operator,
       printTime: record.printTime ? dayjs(record.printTime) : undefined,
-      remark: record.remark,
+      remark: '',
     });
     setEditModalOpen(true);
   };
@@ -2066,6 +2134,8 @@ const PrintRecordPage: React.FC = () => {
       await updateRecord({
         printId: editTarget.printId,
         ...restEditValues,
+        printPurpose: (values.printPurpose || '').trim(),
+        remark: '',
         classId: resolvedClass.classId,
         className: resolvedClass.className || values.className || '',
         grade: resolvedClass.grade || values.grade || editTarget.grade || '',
@@ -2642,12 +2712,12 @@ const PrintRecordPage: React.FC = () => {
       },
     },
     {
-      title: '用途',
+      title: '用途与备注',
       dataIndex: 'printPurpose',
-      width: 140,
+      width: 150,
       ellipsis: true,
       render: (_, record) => {
-        const p: string = record.printPurpose || record.purpose || '';
+        const p: string = mergePurposeAndRemark(record.printPurpose || record.purpose, record.remark);
         if (!p) return <Text type="secondary">-</Text>;
         return (
           <Tooltip title={p} placement="topLeft">
@@ -2817,6 +2887,39 @@ const PrintRecordPage: React.FC = () => {
     ],
     [classList]
   );
+
+  // 悬停提示文案（表单空间紧凑时，鼠标移上去可完整展示被省略的内容）
+  const selectedPaperGoodsTooltip = React.useMemo(() => {
+    if (!currentPaperGoods) return undefined;
+    const rate = Number(currentPaperGoods.conversionRate) > 0 ? Number(currentPaperGoods.conversionRate) : 1;
+    const stock = Number(currentPaperGoods.stockNum ?? 0);
+    const remain = Number(currentPaperGoods.remainSheets ?? 0);
+    const totalSheets = stock * rate + remain;
+    return `${currentPaperGoods.goodsName}${currentPaperGoods.spec ? ` [${currentPaperGoods.spec}]` : ''} —— 余: ${stock}${currentPaperGoods.unit || '包'}${remain > 0 ? `+${remain}张` : ''}${rate > 1 ? ` (折合${totalSheets}张)` : ''}`;
+  }, [currentPaperGoods]);
+
+  const selectedTeacherTooltip = React.useMemo(() => {
+    if (watchedTeacherId === undefined || watchedTeacherId === null) return undefined;
+    const t = teacherList.find((item) => String(item.teacherId) === String(watchedTeacherId));
+    return t ? `${t.teacherName}${t.subject ? ` (${t.subject})` : ''}${t.grade ? ` · ${t.grade}` : ''}` : undefined;
+  }, [watchedTeacherId, teacherList]);
+
+  const selectedClassesTooltip = React.useMemo(() => {
+    const resolved = resolveClassPayload(watchedClassIds, classList, '');
+    return resolved.className || undefined;
+  }, [watchedClassIds, classList]);
+
+  const BINDING_CRAFT_TAGS = [
+    { label: '骑马钉', text: '装订要求：骑马钉' },
+    { label: '左上角钉', text: '装订要求：左上角钉' },
+    { label: '两针角钉', text: '装订要求：两针角钉' },
+    { label: '胶装成册', text: '装订要求：胶装成册' },
+    { label: '加印彩封', text: '加印彩色封面' },
+    { label: 'A3折页中缝', text: 'A3折页印中缝' },
+    { label: '横向打印', text: '页面需横向打印' },
+    { label: '裁切两份', text: '印刷后裁切对开' },
+    { label: '紧急先印', text: '急件优先印制' },
+  ];
 
   const filteredExportConversations = React.useMemo(() => {
     if (!exportSession) return [];
@@ -3118,8 +3221,8 @@ const PrintRecordPage: React.FC = () => {
         onOk={handleSaveRecord}
         confirmLoading={savingRecord}
         onCancel={handleModalCancel}
-        width={ocrResult ? 'min(1440px, calc(100vw - 32px))' : 'min(980px, calc(100vw - 32px))'}
-        style={{ top: 6, paddingBottom: 6 }}
+        width={ocrResult ? 'min(1440px, calc(100vw - 24px))' : 'min(1020px, calc(100vw - 24px))'}
+        style={{ top: 8, paddingBottom: 8 }}
         destroyOnHidden={false}
         styles={{
           header: {
@@ -3127,14 +3230,16 @@ const PrintRecordPage: React.FC = () => {
             marginBottom: 4,
           },
           body: {
-            height: 'calc(100dvh - 90px)',
-            maxHeight: 'calc(100dvh - 90px)',
-            overflowY: 'auto',
+            height: ocrResult ? 'calc(100dvh - 104px)' : undefined,
+            maxHeight: 'calc(100dvh - 104px)',
+            overflow: 'hidden',
+            display: 'flex',
+            flexDirection: 'column',
             padding: '2px 0',
           },
           footer: {
             flexShrink: 0,
-            marginTop: 'auto',
+            marginTop: 6,
             paddingTop: 6,
             borderTop: '1px solid #f0f0f0',
           },
@@ -3191,6 +3296,7 @@ const PrintRecordPage: React.FC = () => {
           onDiscard={handleDiscardDraft}
           loading={discardLoading}
           isEdit={isEdit}
+          style={{ marginBottom: 6, padding: '4px 10px', flexShrink: 0 }}
         />
         {ocrResult && (
           <ChatCandidateList
@@ -3204,776 +3310,897 @@ const PrintRecordPage: React.FC = () => {
             onReprint={handleReprintCandidate}
           />
         )}
-        <div data-testid="chat-register" onPasteCapture={handleSmartRegisterModalPaste} style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
-          {/* 右栏：登记表单（核心紧凑排布：零滚动、多字段横向矩阵组合、内嵌耗纸胶囊预算） */}
-          <div style={{ flex: 1, minWidth: 0 }}>
+        <div
+          data-testid="chat-register"
+          onPasteCapture={handleSmartRegisterModalPaste}
+          style={{
+            display: 'flex',
+            gap: 12,
+            alignItems: 'stretch',
+            flex: 1,
+            minHeight: 0,
+            overflow: 'hidden',
+          }}
+        >
+          {/* 左栏：登记表单（零滚动紧凑矩阵布局，超长内容自动省略并悬浮 Tooltip 展示全） */}
+          <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
             {/* 兼容单纯多附件但未分任务的场景 */}
             {ocrResult?.documentList &&
               ocrResult.documentList.length > 1 &&
               (!ocrResult.taskList || ocrResult.taskList.length <= 1) && (
                 <div
                   style={{
-                    marginBottom: 10,
-                    padding: '6px 10px',
+                    marginBottom: 4,
+                    padding: '3px 8px',
                     background: '#F0F5FF',
                     border: '1px dashed #1677FF',
                     borderRadius: 6,
+                    flexShrink: 0,
                   }}
                 >
-                  <Space size={6} wrap>
-                    <span style={{ fontSize: 12, color: '#1677FF', fontWeight: 'bold' }}>
+                  <Space size={4} wrap>
+                    <span style={{ fontSize: 11, color: '#1677FF', fontWeight: 'bold' }}>
                       <PaperClipOutlined /> 切换材料:
                     </span>
                     {ocrResult.documentList.map((doc: string, idx: number) => {
                       const cleanName = doc.replace(/\.[^/.]+$/, '');
                       const isSelected = form.getFieldValue('printName') === cleanName;
                       return (
-                        <Tag
-                          key={idx}
-                          color={isSelected ? 'blue' : 'default'}
-                          style={{ cursor: 'pointer', fontSize: 11, margin: 0 }}
-                          onClick={() => form.setFieldsValue({ printName: cleanName })}
-                        >
-                          {doc} {isSelected && <CheckOutlined />}
-                        </Tag>
+                        <Tooltip key={idx} title={doc}>
+                          <Tag
+                            color={isSelected ? 'blue' : 'default'}
+                            style={{ cursor: 'pointer', fontSize: 11, margin: 0, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'middle' }}
+                            onClick={() => form.setFieldsValue({ printName: cleanName })}
+                          >
+                            {doc} {isSelected && <CheckOutlined />}
+                          </Tag>
+                        </Tooltip>
                       );
                     })}
                   </Space>
                 </div>
               )}
 
-            <Form disabled={savingRecord} form={form} layout="vertical" onValuesChange={handleFormValuesChange}>
-              {currentQueueTask?.existingRecordDesc && (
-                <div style={{ marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6, padding: '2px 8px', background: '#fffbe6', border: '1px solid #ffe58f', borderRadius: 4, fontSize: 11 }}>
-                  <span style={{ color: '#d46b08', fontWeight: 600 }}>⚠️ 排重预警：</span>
-                  <span style={{ color: '#8c6b00' }}>{currentQueueTask.existingRecordDesc}</span>
-                </div>
-              )}
-              {currentQueueTask?.attachmentUploadError && (
-                <Alert
-                  type="error"
-                  showIcon
-                  style={{ marginBottom: 4, padding: '2px 8px' }}
-                  title={
-                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <span style={{ fontSize: 11 }}>
-                        {currentQueueTask.attachmentUploadError}（未写入登记、未扣库存，可直接点击「确定」重试上传）
-                      </span>
-                      <Checkbox
-                        data-testid="allow-save-without-attachment-checkbox"
-                        checked={Boolean(currentQueueTask.allowSaveWithoutAttachment)}
-                        style={{ fontSize: 11 }}
-                        onChange={(e) => {
-                          if (!ocrResult?.taskList) return;
-                          const checked = e.target.checked;
-                          const updatedList = ocrResult.taskList.map((item, i) =>
-                            i === currentTaskIndex ? { ...item, allowSaveWithoutAttachment: checked } : item
-                          );
-                          setOcrResult({ ...ocrResult, taskList: updatedList });
-                        }}
-                      >
-                        允许无附件直接登记此条记录
-                      </Checkbox>
-                    </div>
-                  }
-                />
-              )}
-              {currentQueueTask?.attachmentStatus === 'missing' && (
-                <Alert
-                  type="error"
-                  showIcon
-                  style={{ marginBottom: 4, padding: '2px 8px' }}
-                  title={<span style={{ fontSize: 11 }}>{`导出目录缺失对应附件：${currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentPath || '未知附件'}`}</span>}
-                />
-              )}
-              {currentQueueTask?.attachmentStatus==='ambiguous' && (
-                <Form.Item label={<span style={{ fontSize: 11, color: '#ad6800' }}>⚠️ 存在同名附件，请指定关联文件</span>} style={{ marginBottom: 4 }}>
-                  <Select size="small" placeholder="同名附件需要手动关联" options={sessionAttachments.filter(f=>f.url).map((f,i)=>({value:i,label:`${f.name} (${i+1})`}))}
-                    onChange={i=>{
-                      const file=sessionAttachments.filter(f=>f.url)[i];
-                      const state=activeTaskIdRef.current ? taskRulesRef.current.get(activeTaskIdRef.current) : undefined;
-                      if(!state) return;
-                      state.task={...state.task,sourcePageCount:file.pageCount,sourcePaperType:file.sourcePaperType};
-                      const fields=derivePrintFields(state.task,form.getFieldsValue(true),state.manual);
-                      form.setFieldsValue({...fields,attachment:file.url,...(!state.manual.has('paperGoodsId')?{paperGoodsId:findGoodsByPaperType(fields.paperType,paperGoodsList)}:{})});
-                      syncSplitDefaults(state.task,fields.pageCount,state.manual);
-                      triggerSaveRecordDraft(form.getFieldsValue(true));
-                    }} />
-                </Form.Item>
-              )}
-              <Form.Item name="reviewConfirmed" hidden valuePropName="checked">
-                <Checkbox />
-              </Form.Item>
-
-              <Form.Item name="teacherName" hidden>
-                <Input />
-              </Form.Item>
-              <Form.Item name="className" hidden>
-                <Input />
-              </Form.Item>
-
-              {/* 第 1 行：印刷材料名称 (Col span 24) 独占整行，让长文件名完整呈现 */}
-              <Row gutter={10}>
-                <Col span={24}>
-                  <Form.Item
-                    name="printName"
-                    label={
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                        <span style={{ fontWeight: 600 }}>印刷材料名称</span>
-                        {watchedAttachment && (
-                          <span style={{ fontSize: 11, color: '#8c8c8c', fontWeight: 'normal' }}>
-                            （已关联原稿文件）
+            <Form
+              disabled={savingRecord}
+              form={form}
+              layout="vertical"
+              size="small"
+              onValuesChange={handleFormValuesChange}
+              style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+            >
+              <div>
+                {currentQueueTask?.attachmentUploadError && (
+                  <Alert
+                    type="error"
+                    showIcon
+                    style={{ marginBottom: 4, padding: '2px 8px' }}
+                    title={
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
+                        <Tooltip title={`${currentQueueTask.attachmentUploadError}（未写入登记、未扣库存，可直接点击「确定」重试上传）`}>
+                          <span style={{ fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }}>
+                            {currentQueueTask.attachmentUploadError}（未扣库存，可点「确定」重试）
                           </span>
-                        )}
-                      </div>
-                    }
-                    rules={[{ required: true, message: '请输入印刷材料名称' }]}
-                    style={{ marginBottom: 6 }}
-                  >
-                    <Input
-                      placeholder="例：高三年级第一学期期中统一模拟考试数学试卷（理科）"
-                      allowClear
-                    />
-                  </Form.Item>
-                </Col>
-              </Row>
-
-              {/* 第 2 行：印刷份数 (6) + 每份页数 (6) + 印刷方式 (6) + 颜色类别 (6) */}
-              <Row gutter={12}>
-                <Col span={6}>
-                  <Form.Item
-                    name="printCount"
-                    label={<span style={{ fontWeight: 600 }}>印刷份数</span>}
-                    rules={[{ required: true, message: '请输入份数' }]}
-                    style={{ marginBottom: 6 }}
-                    extra={
-                      <div style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                        <span style={{ fontSize: 11, color: '#8c8c8c', lineHeight: '20px' }}>常用:</span>
-                        {[
-                          { label: '备课 2份', count: 2 },
-                          { label: '单班 45份', count: 45 },
-                          { label: '两班 90份', count: 90 },
-                          { label: '年级 160份', count: 160 },
-                          { label: '大年级 320份', count: 320 },
-                        ].map((item) => (
-                          <Tag
-                            key={item.count}
-                            color="blue"
-                            style={{ cursor: 'pointer', fontSize: 11, margin: 0, padding: '0 5px', lineHeight: '18px' }}
-                            onClick={() => handleQuickSetPrintCount(item.count)}
-                          >
-                            {item.label}
-                          </Tag>
-                        ))}
-                      </div>
-                    }
-                  >
-                    <InputNumber min={1} max={50000} style={{ width: '100%' }} addonAfter="份" />
-                  </Form.Item>
-                </Col>
-                <Col span={6}>
-                  <Form.Item
-                    name="pageCount"
-                    label={<span style={{ fontWeight: 600 }}>每份页数</span>}
-                    rules={[{ required: true, message: '请输入页数' }]}
-                    style={{ marginBottom: 6 }}
-                    extra={
-                      <div style={{ marginTop: 4, fontSize: 11, color: '#8c8c8c', lineHeight: '20px' }}>
-                        {form.getFieldValue('pageCount') > 1 ? '多页文档默认推荐双面印刷' : '单页文档默认推荐单面印刷'}
-                      </div>
-                    }
-                  >
-                    <InputNumber
-                      min={1}
-                      max={200}
-                      style={{ width: '100%' }}
-                      addonAfter="页"
-                      onChange={(val) => {
-                        const newPage = Number(val) || 1;
-                        const state = activeTaskIdRef.current ? taskRulesRef.current.get(activeTaskIdRef.current) : undefined;
-                        if (!state?.manual.has('printSide')) {
-                          form.setFieldsValue({ printSide: newPage <= 1 ? '1' : '2' });
-                        }
-                        if (splitAnswer && newPage > 1) {
-                          const curAnsPage = form.getFieldValue('answerPageCount') || 1;
-                          if (curAnsPage >= newPage) {
-                            const safeAnsPage = Math.max(1, newPage - 1);
-                            form.setFieldsValue({ answerPageCount: safeAnsPage });
-                            setAnswerPageCount(safeAnsPage);
-                          }
-                        }
-                      }}
-                    />
-                  </Form.Item>
-                </Col>
-                <Col span={6}>
-                  <Form.Item name="printSide" label={<span style={{ fontWeight: 600 }}>印刷方式</span>} rules={[{ required: true }]} style={{ marginBottom: 6 }}>
-                    <Radio.Group buttonStyle="solid" style={{ width: '100%', display: 'flex' }}>
-                      <Radio.Button value="1" style={{ flex: 1, textAlign: 'center' }}>单面印</Radio.Button>
-                      <Radio.Button value="2" style={{ flex: 1, textAlign: 'center' }}>双面印</Radio.Button>
-                    </Radio.Group>
-                  </Form.Item>
-                </Col>
-                <Col span={6}>
-                  <Form.Item
-                    name="colorCategory"
-                    label={<span style={{ fontWeight: 600 }}>颜色类别</span>}
-                    rules={[{ required: true, message: '请选择颜色类别' }]}
-                    initialValue="黑白"
-                    style={{ marginBottom: 6 }}
-                  >
-                    <Radio.Group buttonStyle="solid" style={{ width: '100%', display: 'flex' }}>
-                      <Radio.Button value="黑白" style={{ flex: 1, textAlign: 'center' }}>黑白</Radio.Button>
-                      <Radio.Button value="彩色" style={{ flex: 1, textAlign: 'center' }}>彩色</Radio.Button>
-                    </Radio.Group>
-                  </Form.Item>
-                </Col>
-              </Row>
-
-              {/* 第 3 行：纸张规格 (6) + 关联扣减用纸物品 (10) + 耗纸预算徽标 (8) */}
-              <Row gutter={12}>
-                <Col span={6}>
-                  <Form.Item name="paperType" label={<span style={{ fontWeight: 600 }}>纸张规格</span>} rules={[{ required: true }]} style={{ marginBottom: 6 }}>
-                    <Select placeholder="纸张规格" onChange={handlePaperTypeChange}>
-                      <Select.Option value="A4">A4 (标准文印)</Select.Option>
-                      <Select.Option value="A3">A3 (大考卷/双拼)</Select.Option>
-                      <Select.Option value="8K">8K (八开试卷)</Select.Option>
-                      <Select.Option value="16K">16K (十六开练习)</Select.Option>
-                    </Select>
-                  </Form.Item>
-                </Col>
-                <Col span={10}>
-                  <Form.Item
-                    name="paperGoodsId"
-                    label={<span style={{ fontWeight: 600 }}>关联扣减用纸物品（出库联动）</span>}
-                    rules={[{ required: true, message: '请选择用纸物品！' }]}
-                    style={{ marginBottom: 6 }}
-                  >
-                    <Select placeholder="选择关联扣减用纸物品" showSearch optionFilterProp="children">
-                      {paperGoodsList.map((g) => {
-                        const rate = Number(g.conversionRate) > 0 ? Number(g.conversionRate) : 1;
-                        const stock = Number(g.stockNum ?? 0);
-                        const remain = Number(g.remainSheets ?? 0);
-                        const totalSheets = stock * rate + remain;
-                        return (
-                          <Select.Option key={g.goodsId} value={g.goodsId}>
-                            {g.goodsName} {g.spec ? `[${g.spec}]` : ''} —— 余: {stock}{g.unit || '包'}{remain > 0 ? `+${remain}张` : ''}
-                            {rate > 1 ? ` (折合${totalSheets}张)` : ''}
-                          </Select.Option>
-                        );
-                      })}
-                    </Select>
-                  </Form.Item>
-                </Col>
-                <Col span={8}>
-                  <Form.Item
-                    label={
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', minHeight: 22, lineHeight: '22px', whiteSpace: 'nowrap' }}>
-                        <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>实际出库耗纸预算</span>
-                        <Tag
-                          color={isEdit && isLegacyExtraPaperRecord(currentEditRecord) ? 'default' : 'blue'}
-                          style={{ margin: 0, fontSize: 10, lineHeight: '18px', padding: '0 4px', whiteSpace: 'nowrap' }}
+                        </Tooltip>
+                        <Checkbox
+                          data-testid="allow-save-without-attachment-checkbox"
+                          checked={Boolean(currentQueueTask.allowSaveWithoutAttachment)}
+                          style={{ fontSize: 11, flexShrink: 0 }}
+                          onChange={(e) => {
+                            if (!ocrResult?.taskList) return;
+                            const checked = e.target.checked;
+                            const updatedList = ocrResult.taskList.map((item, i) =>
+                              i === currentTaskIndex ? { ...item, allowSaveWithoutAttachment: checked } : item
+                            );
+                            setOcrResult({ ...ocrResult, taskList: updatedList });
+                          }}
                         >
-                          {isEdit
-                            ? formatExtraPaperLabel(currentEditRecord, false)
-                            : splitAnswer
-                            ? '试卷/答案各加: 模板1+预览1'
-                            : '固定加: 模板1张+预览1张'}
-                        </Tag>
+                          允许无附件登记
+                        </Checkbox>
                       </div>
                     }
-                    style={{ marginBottom: 6 }}
-                  >
-                    <div
-                      data-testid="preview-total-sheets-box"
-                      style={{
-                        height: 32,
-                        padding: '0 10px',
-                        background:
-                          currentPaperGoods && previewTotalSheets > currentPaperStockSheets
-                            ? '#FFF2F0'
-                            : splitAnswer
-                            ? '#F6FFED'
-                            : '#E6F4FF',
-                        border:
-                          currentPaperGoods && previewTotalSheets > currentPaperStockSheets
-                            ? '1px solid #FFCCC7'
-                            : splitAnswer
-                            ? '1px solid #B7EB8F'
-                            : '1px solid #91CAFF',
-                        borderRadius: 6,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <span style={{ fontSize: 12, color: splitAnswer ? '#237804' : '#0958D9', fontWeight: 500 }}>
-                        {splitAnswer ? '试卷+答案合计' : '总耗纸量'}
-                      </span>
-                      <span
-                        data-testid="preview-total-sheets-value"
-                        style={{
-                          fontSize: 13,
-                          fontWeight: 'bold',
-                          color:
-                            currentPaperGoods && previewTotalSheets > currentPaperStockSheets
-                              ? '#CF1322'
-                              : splitAnswer
-                              ? '#389E0D'
-                              : '#1677FF',
-                        }}
-                      >
-                        {previewTotalSheets} 张 (≈ {(previewTotalSheets / currentPaperRate).toFixed(1)} 包)
-                        {currentPaperGoods && previewTotalSheets > currentPaperStockSheets ? ' [库存不足]' : ''}
-                      </span>
-                    </div>
-                  </Form.Item>
-                </Col>
-              </Row>
-
-              {/* 第 4 行：申请教师 (6) + 年级班级 (6) + 文印经办人 (6) + 印刷时间 (6) */}
-              <Row gutter={12}>
-                <Col span={6}>
-                  <Form.Item name="teacherId" label={<span style={{ fontWeight: 600 }}>申请教师</span>} rules={[{ required: true, message: '请选择教师' }]} style={{ marginBottom: 6 }}>
+                  />
+                )}
+                {currentQueueTask?.attachmentStatus === 'missing' && (
+                  <Alert
+                    type="error"
+                    showIcon
+                    style={{ marginBottom: 4, padding: '2px 8px' }}
+                    title={
+                      <Tooltip title={`导出目录缺失对应附件：${currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentPath || '未知附件'}`}>
+                        <div style={{ fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          导出目录缺失对应附件：{currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentPath || '未知附件'}
+                        </div>
+                      </Tooltip>
+                    }
+                  />
+                )}
+                {currentQueueTask?.attachmentStatus === 'ambiguous' && (
+                  <Form.Item label={<span style={{ fontSize: 11, color: '#ad6800' }}>⚠️ 存在同名附件，请指定关联文件</span>} style={{ marginBottom: 4 }}>
                     <Select
-                      placeholder="选择申请教师"
-                      showSearch
-                      allowClear
-                      onChange={handleTeacherChange}
-                      filterOption={(input, option) =>
-                        ((option?.label ?? '') as string).toLowerCase().includes(input.toLowerCase())
-                      }
-                      options={teacherList.map((t) => ({
-                        label: `${t.teacherName} ${t.subject ? `(${t.subject})` : ''}`,
-                        value: t.teacherId,
-                      }))}
-                      dropdownRender={(menu) => (
-                        <>
-                          {menu}
-                          <Divider style={{ margin: '4px 0' }} />
-                          <div style={{ padding: '2px 8px' }}>
-                            <Button
-                              type="link"
-                              size="small"
-                              icon={<PlusOutlined />}
-                              onClick={handleQuickAddTeacher}
-                              style={{ padding: 0 }}
-                            >
-                              新建教师档案
-                            </Button>
-                          </div>
-                        </>
-                      )}
-                    />
-                  </Form.Item>
-                </Col>
-                <Col span={6}>
-                  <Form.Item name="grade" hidden>
-                    <Input />
-                  </Form.Item>
-                  <Form.Item
-                    name="classIds"
-                    label={<span style={{ fontWeight: 600 }}>关联班级</span>}
-                    rules={[{ required: true, type: 'array', min: 1, message: '请选择关联班级' }]}
-                    normalize={(value, prevValue) => normalizeClassSelection(value, prevValue)}
-                    style={{ marginBottom: 6 }}
-                  >
-                    <Select
-                      mode="multiple"
-                      maxTagCount="responsive"
-                      placeholder="选择班级（可多选或选全年级）"
-                      allowClear
-                      showSearch
-                      filterOption={(input, option) =>
-                        ((option?.label ?? '') as string).toLowerCase().includes(input.toLowerCase())
-                      }
-                      onChange={() => {
-                        const normalized = form.getFieldValue('classIds') || [];
-                        const resolved = resolveClassPayload(
-                          normalized,
-                          classList,
-                          form.getFieldValue('grade') || selectedGrade || ''
-                        );
-                        form.setFieldsValue({
-                          classId: resolved.classId,
-                          className: resolved.className,
-                          ...(resolved.grade ? { grade: resolved.grade } : {}),
-                        });
+                      size="small"
+                      placeholder="同名附件需要手动关联"
+                      options={sessionAttachments.filter(f=>f.url).map((f,i)=>({value:i,label:`${f.name} (${i+1})`}))}
+                      onChange={i=>{
+                        const file=sessionAttachments.filter(f=>f.url)[i];
+                        const state=activeTaskIdRef.current ? taskRulesRef.current.get(activeTaskIdRef.current) : undefined;
+                        if(!state) return;
+                        state.task={...state.task,sourcePageCount:file.pageCount,sourcePaperType:file.sourcePaperType};
+                        const fields=derivePrintFields(state.task,form.getFieldsValue(true),state.manual);
+                        form.setFieldsValue({...fields,attachment:file.url,...(!state.manual.has('paperGoodsId')?{paperGoodsId:findGoodsByPaperType(fields.paperType,paperGoodsList)}:{})});
+                        syncSplitDefaults(state.task,fields.pageCount,state.manual);
                         triggerSaveRecordDraft(form.getFieldsValue(true));
                       }}
-                      options={modalClassSelectOptions}
                     />
                   </Form.Item>
-                </Col>
-                <Col span={6}>
-                  <Form.Item name="operator" label={<span style={{ fontWeight: 600 }}>文印经办人</span>} rules={[{ required: true, message: '请选择经办人' }]} style={{ marginBottom: 6 }}>
-                    <Select
-                      placeholder="文印经办人"
-                      showSearch
-                      allowClear
-                      options={operatorOptions}
-                    />
-                  </Form.Item>
-                </Col>
-                <Col span={6}>
-                  <Form.Item name="printTime" label={<span style={{ fontWeight: 600 }}>印刷时间</span>} rules={[{ required: true }]} style={{ marginBottom: 6 }}>
-                    <DatePicker
-                      showTime
-                      format="YYYY-MM-DD HH:mm:ss"
-                      style={{ width: '100%' }}
-                      placeholder="选择印刷时间"
-                    />
-                  </Form.Item>
-                </Col>
-              </Row>
+                )}
+                <Form.Item name="reviewConfirmed" hidden valuePropName="checked">
+                  <Checkbox />
+                </Form.Item>
+                <Form.Item name="teacherName" hidden>
+                  <Input />
+                </Form.Item>
+                <Form.Item name="className" hidden>
+                  <Input />
+                </Form.Item>
+                <Form.Item name="grade" hidden>
+                  <Input />
+                </Form.Item>
+                <Form.Item name="remark" hidden>
+                  <Input />
+                </Form.Item>
 
-              {/* 第 5 行：文印用途（根据份数动态必填：<=20份必填，>20份选填，上限300字） */}
-              <Row gutter={10}>
-                <Col span={24}>
-                  <Form.Item noStyle shouldUpdate={(prev, cur) => prev.printCount !== cur.printCount}>
-                    {({ getFieldValue }) => {
-                      const count = Number(getFieldValue('printCount') || 0);
-                      const isPurposeRequired = count <= 20;
-                      return (
-                        <Form.Item
-                          name="printPurpose"
-                          label={
-                            <Space size={4}>
-                              <span style={{ fontWeight: 600 }}>文印用途</span>
-                              <Typography.Text type={isPurposeRequired ? "danger" : "secondary"} style={{ fontSize: 12 }}>
-                                {isPurposeRequired ? '（20份及以下必填）' : '（20份以上选填）'}
-                              </Typography.Text>
-                            </Space>
-                          }
-                          rules={[
-                            { required: isPurposeRequired, message: '印刷份数在20份及以下时，文印用途为必填项' },
-                            { max: 300, message: '用途描述不能超过300字' },
-                          ]}
-                          style={{ marginBottom: 6 }}
-                        >
-                          <Input.TextArea
-                            rows={2}
-                            maxLength={300}
-                            showCount
-                            placeholder="请输入文印用途说明（如：教学测试卷、班级周报、课后作业等，不超过300字）"
-                            allowClear
-                          />
-                        </Form.Item>
-                      );
-                    }}
-                  </Form.Item>
-                </Col>
-              </Row>
-
-              {/* 第 6 行：原稿电子附件 (12) + 印刷成品留样 (12) 宽敞并排，各占一半 */}
-              <Row gutter={12}>
-                <Col span={12}>
-                  <Form.Item
-                    key={currentQueueTask?.taskId || 'manual'}
-                    name="attachment"
-                    label={<span style={{ fontWeight: 600 }}>原稿电子文件 / 附件</span>}
-                    style={{ marginBottom: 6 }}
-                  >
-                    {currentQueueTask?.attachmentStatus === 'matched' && currentQueueTask?.matchedAttachmentPath && !isManualReplacingAttachment ? (
-                      <div
-                        data-testid="matched-attachment-card"
-                        style={{
-                          fontSize: 12,
-                          background: '#f6ffed',
-                          border: '1px solid #b7eb8f',
-                          borderRadius: 6,
-                          padding: '10px 12px',
-                          boxSizing: 'border-box',
-                          width: '100%',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flex: 1, overflow: 'hidden' }}>
-                            <span style={{ color: '#274916', fontWeight: 600, flexShrink: 0 }}>📎 已匹配附件:</span>
-                            <Tooltip title={currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentName}>
-                              <a
-                                style={{ color: '#0958d9', textDecoration: 'underline', cursor: 'pointer', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                                title="点击直接打开或下载此文件查看"
-                                onClick={() => handleOpenMatchedAttachment(currentQueueTask.matchedAttachmentKey, currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentName)}
-                              >
-                                {currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentName}
-                              </a>
-                            </Tooltip>
-                            <span style={{ color: '#8c8c8c', marginLeft: 4, fontSize: 11, flexShrink: 0 }}>（登记时自动上传）</span>
-                          </span>
-                          <Space size={4} style={{ flexShrink: 0 }}>
-                            <Button
-                              type="primary"
-                              size="small"
-                              icon={<EyeOutlined />}
-                              data-testid="open-matched-file-btn"
-                              onClick={() => handleOpenMatchedAttachment(currentQueueTask.matchedAttachmentKey, currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentName)}
-                            >
-                              快速打开原稿
-                            </Button>
-                            <Button
-                              type="link"
-                              size="small"
-                              icon={<ReloadOutlined />}
-                              style={{ padding: '0 4px', fontSize: 11 }}
-                              onClick={() => setIsManualReplacingAttachment(true)}
-                            >
-                              替换
-                            </Button>
-                          </Space>
-                        </div>
-                        {matchedAnalysisStatus.taskId === currentQueueTask.taskId && (
-                          <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px dashed #b7eb8f', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                            <span style={{ color: matchedAnalysisStatus.loading ? '#1677ff' : '#595959', fontSize: 12 }}>
-                              {matchedAnalysisStatus.loading && <ClockCircleOutlined spin style={{ marginRight: 4 }} />}
-                              {matchedAnalysisStatus.text}
+                {/* 第 1 行：印刷材料名称 (14) + 印刷方式 (5) + 颜色类别 (5) */}
+                <Row gutter={10}>
+                  <Col span={14}>
+                    <Form.Item
+                      name="printName"
+                      label={
+                        <Space size={4}>
+                          <span style={{ fontWeight: 600 }}>印刷材料名称</span>
+                          {watchedAttachment && (
+                            <span style={{ fontSize: 11, color: '#8c8c8c', fontWeight: 'normal' }}>
+                              （已关联原稿）
                             </span>
-                            {!matchedAnalysisStatus.loading && (
+                          )}
+                        </Space>
+                      }
+                      rules={[{ required: true, message: '请输入印刷材料名称' }]}
+                      style={{ marginBottom: 6 }}
+                    >
+                      <TooltipInput
+                        tooltip={watchedPrintName || undefined}
+                        placeholder="例：高三年级第一学期期中统一模拟考试数学试卷（理科）"
+                        allowClear
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={5}>
+                    <Form.Item name="printSide" label={<span style={{ fontWeight: 600 }}>印刷方式</span>} rules={[{ required: true }]} style={{ marginBottom: 6 }}>
+                      <Radio.Group buttonStyle="solid" style={{ width: '100%', display: 'flex' }}>
+                        <Radio.Button value="1" style={{ flex: 1, textAlign: 'center', padding: '0 4px' }}>单面印</Radio.Button>
+                        <Radio.Button value="2" style={{ flex: 1, textAlign: 'center', padding: '0 4px' }}>双面印</Radio.Button>
+                      </Radio.Group>
+                    </Form.Item>
+                  </Col>
+                  <Col span={5}>
+                    <Form.Item
+                      name="colorCategory"
+                      label={<span style={{ fontWeight: 600 }}>颜色类别</span>}
+                      rules={[{ required: true, message: '请选择颜色类别' }]}
+                      initialValue="黑白"
+                      style={{ marginBottom: 6 }}
+                    >
+                      <Radio.Group buttonStyle="solid" style={{ width: '100%', display: 'flex' }}>
+                        <Radio.Button value="黑白" style={{ flex: 1, textAlign: 'center', padding: '0 4px' }}>黑白</Radio.Button>
+                        <Radio.Button value="彩色" style={{ flex: 1, textAlign: 'center', padding: '0 4px' }}>彩色</Radio.Button>
+                      </Radio.Group>
+                    </Form.Item>
+                  </Col>
+                </Row>
+
+                {/* 第 2 行：印刷份数 (9，含可配置常用胶囊) + 每份页数 (4) + 纸张规格 (4) + 实际出库耗纸预算 (7) */}
+                <Row gutter={10}>
+                  <Col span={9}>
+                    <Form.Item
+                      name="printCount"
+                      label={
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontWeight: 600 }}>印刷份数</span>
+                          <Button
+                            type="link"
+                            size="small"
+                            icon={<SettingOutlined />}
+                            onClick={() => openPresetConfig('count')}
+                            style={{ padding: 0, height: 18, fontSize: 11 }}
+                          >
+                            配置常用份数
+                          </Button>
+                        </div>
+                      }
+                      rules={[{ required: true, message: '请输入份数' }]}
+                      style={{ marginBottom: 6 }}
+                      extra={
+                        <div style={{ marginTop: 3, display: 'flex', flexWrap: 'wrap', gap: 3, alignItems: 'center' }}>
+                          <span style={{ fontSize: 10.5, color: '#8c8c8c' }}>常用:</span>
+                          {printCountPresets.map((item) => (
+                            <Tooltip key={`${item.label}_${item.count}`} title={`设为 ${item.count} 份`}>
+                              <Tag
+                                color="blue"
+                                style={{
+                                  cursor: 'pointer',
+                                  fontSize: 10.5,
+                                  margin: 0,
+                                  padding: '0 5px',
+                                  lineHeight: '17px',
+                                  maxWidth: 88,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                                onClick={() => handleQuickSetPrintCount(item.count)}
+                              >
+                                {item.label}
+                              </Tag>
+                            </Tooltip>
+                          ))}
+                        </div>
+                      }
+                    >
+                      <InputNumber min={1} max={50000} style={{ width: '100%' }} addonAfter="份" />
+                    </Form.Item>
+                  </Col>
+                  <Col span={4}>
+                    <Form.Item
+                      name="pageCount"
+                      label={
+                        <Tooltip title={form.getFieldValue('pageCount') > 1 ? '多页文档默认推荐双面印刷' : '单页文档默认推荐单面印刷'}>
+                          <span style={{ fontWeight: 600 }}>每份页数</span>
+                        </Tooltip>
+                      }
+                      rules={[{ required: true, message: '请输入页数' }]}
+                      style={{ marginBottom: 6 }}
+                      extra={
+                        <div style={{ marginTop: 3, fontSize: 10.5, color: '#8c8c8c', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {form.getFieldValue('pageCount') > 1 ? '推荐双面印' : '推荐单面印'}
+                        </div>
+                      }
+                    >
+                      <InputNumber
+                        min={1}
+                        max={200}
+                        style={{ width: '100%' }}
+                        addonAfter="页"
+                        onChange={(val) => {
+                          const newPage = Number(val) || 1;
+                          const state = activeTaskIdRef.current ? taskRulesRef.current.get(activeTaskIdRef.current) : undefined;
+                          if (!state?.manual.has('printSide')) {
+                            form.setFieldsValue({ printSide: newPage <= 1 ? '1' : '2' });
+                          }
+                          if (splitAnswer && newPage > 1) {
+                            const curAnsPage = form.getFieldValue('answerPageCount') || 1;
+                            if (curAnsPage >= newPage) {
+                              const safeAnsPage = Math.max(1, newPage - 1);
+                              form.setFieldsValue({ answerPageCount: safeAnsPage });
+                              setAnswerPageCount(safeAnsPage);
+                            }
+                          }
+                        }}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={4}>
+                    <Form.Item name="paperType" label={<span style={{ fontWeight: 600 }}>纸张规格</span>} rules={[{ required: true }]} style={{ marginBottom: 6 }}>
+                      <Select placeholder="纸张规格" onChange={handlePaperTypeChange}>
+                        <Select.Option value="A4">A4 (标准)</Select.Option>
+                        <Select.Option value="A3">A3 (大考卷)</Select.Option>
+                        <Select.Option value="8K">8K (八开卷)</Select.Option>
+                        <Select.Option value="16K">16K (十六开)</Select.Option>
+                      </Select>
+                    </Form.Item>
+                  </Col>
+                  <Col span={7}>
+                    <Form.Item
+                      label={
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 4 }}>
+                          <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>耗纸预算</span>
+                          <Tooltip
+                            title={
+                              isEdit
+                                ? formatExtraPaperLabel(currentEditRecord, false)
+                                : splitAnswer
+                                  ? '试卷与答案拆分后各固定加：模板 1 张 + 预览 1 张（共 4 张）'
+                                  : '新登记固定增加：模板用纸 1 张 + 印刷预览用纸 1 张'
+                            }
+                          >
+                            <Tag
+                              color={isEdit && isLegacyExtraPaperRecord(currentEditRecord) ? 'default' : 'blue'}
+                              style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 145 }}
+                            >
+                              {isEdit
+                                ? formatExtraPaperLabel(currentEditRecord, false)
+                                : splitAnswer
+                                  ? '各加模板1+预览1'
+                                  : '含模板1+预览1'}
+                            </Tag>
+                          </Tooltip>
+                        </div>
+                      }
+                      style={{ marginBottom: 6 }}
+                    >
+                      <Tooltip
+                        title={`${splitAnswer ? '试卷+答案合计' : '总耗纸量'}：${previewTotalSheets} 张 (≈ ${(previewTotalSheets / currentPaperRate).toFixed(1)} 包)${currentPaperGoods && previewTotalSheets > currentPaperStockSheets ? ' [库存不足]' : ''}`}
+                      >
+                        <div
+                          data-testid="preview-total-sheets-box"
+                          style={{
+                            height: 24,
+                            padding: '0 8px',
+                            background:
+                              currentPaperGoods && previewTotalSheets > currentPaperStockSheets
+                                ? '#FFF2F0'
+                                : splitAnswer
+                                  ? '#F6FFED'
+                                  : '#E6F4FF',
+                            border:
+                              currentPaperGoods && previewTotalSheets > currentPaperStockSheets
+                                ? '1px solid #FFCCC7'
+                                : splitAnswer
+                                  ? '1px solid #B7EB8F'
+                                  : '1px solid #91CAFF',
+                            borderRadius: 4,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 4,
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <span style={{ fontSize: 11, color: splitAnswer ? '#237804' : '#0958D9', fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                            {splitAnswer ? '合计' : '总耗纸'}
+                          </span>
+                          <span
+                            data-testid="preview-total-sheets-value"
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 'bold',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              color:
+                                currentPaperGoods && previewTotalSheets > currentPaperStockSheets
+                                  ? '#CF1322'
+                                  : splitAnswer
+                                    ? '#389E0D'
+                                    : '#1677FF',
+                            }}
+                          >
+                            {previewTotalSheets} 张 (≈{(previewTotalSheets / currentPaperRate).toFixed(1)}包)
+                            {currentPaperGoods && previewTotalSheets > currentPaperStockSheets ? ' [不足]' : ''}
+                          </span>
+                        </div>
+                      </Tooltip>
+                    </Form.Item>
+                  </Col>
+                </Row>
+
+                {/* 第 3 行：关联扣减用纸物品 (7) + 申请教师 (4) + 关联班级多选 (5) + 文印经办人 (3) + 印刷时间 (5) */}
+                <Row gutter={10}>
+                  <Col span={7}>
+                    <Form.Item
+                      name="paperGoodsId"
+                      label={<span style={{ fontWeight: 600 }}>关联扣减用纸物品</span>}
+                      rules={[{ required: true, message: '请选择用纸物品！' }]}
+                      style={{ marginBottom: 6 }}
+                    >
+                      <TooltipSelect tooltip={selectedPaperGoodsTooltip} placeholder="选择扣减用纸物品" showSearch optionFilterProp="children">
+                        {paperGoodsList.map((g) => {
+                          const rate = Number(g.conversionRate) > 0 ? Number(g.conversionRate) : 1;
+                          const stock = Number(g.stockNum ?? 0);
+                          const remain = Number(g.remainSheets ?? 0);
+                          const totalSheets = stock * rate + remain;
+                          return (
+                            <Select.Option key={g.goodsId} value={g.goodsId}>
+                              {g.goodsName} {g.spec ? `[${g.spec}]` : ''} —— 余: {stock}{g.unit || '包'}{remain > 0 ? `+${remain}张` : ''}
+                              {rate > 1 ? ` (折合${totalSheets}张)` : ''}
+                            </Select.Option>
+                          );
+                        })}
+                      </TooltipSelect>
+                    </Form.Item>
+                  </Col>
+                  <Col span={4}>
+                    <Form.Item name="teacherId" label={<span style={{ fontWeight: 600 }}>申请教师</span>} rules={[{ required: true, message: '请选择教师' }]} style={{ marginBottom: 6 }}>
+                      <TooltipSelect
+                        tooltip={selectedTeacherTooltip}
+                        placeholder="申请教师"
+                        showSearch
+                        allowClear
+                        onChange={handleTeacherChange}
+                        filterOption={(input, option) =>
+                          ((option?.label ?? '') as string).toLowerCase().includes(input.toLowerCase())
+                        }
+                        options={teacherList.map((t) => ({
+                          label: `${t.teacherName} ${t.subject ? `(${t.subject})` : ''}`,
+                          value: t.teacherId,
+                        }))}
+                        dropdownRender={(menu) => (
+                          <>
+                            {menu}
+                            <Divider style={{ margin: '4px 0' }} />
+                            <div style={{ padding: '2px 8px' }}>
                               <Button
                                 type="link"
                                 size="small"
-                                style={{ padding: 0, fontSize: 11 }}
-                                onClick={() => {
-                                  const file = exportAttachmentFilesRef.current.get(currentQueueTask.matchedAttachmentKey!);
-                                  if (file instanceof File) matchedDocumentAnalysisRef.current.delete(file);
-                                  const state = currentQueueTask.taskId ? taskRulesRef.current.get(currentQueueTask.taskId) : undefined;
-                                  if (state) {
-                                    state.manual.delete('pageCount');
-                                    state.manual.delete('printSide');
-                                  }
-                                  setMatchedAnalysisRetry((n) => n + 1);
-                                }}
+                                icon={<PlusOutlined />}
+                                onClick={handleQuickAddTeacher}
+                                style={{ padding: 0 }}
                               >
-                                重新读取页数
+                                新建教师档案
                               </Button>
-                            )}
-                          </div>
+                            </div>
+                          </>
                         )}
-                      </div>
-                    ) : (
-                      <div>
-                        <FileUpload
-                          contextKey={currentQueueTask?.taskId}
-                          disabled={savingRecord}
-                          accept=".doc,.docx,.docm,.pdf,.xls,.xlsx,.xlsm,.ppt,.pptx,.pptm,.txt,.zip,.rar,.7z,.wps,image/*"
-                          placeholder="上传原稿或粘贴文件"
-                          value={watchedAttachment || (form.getFieldValue('attachment') as string) || currentQueueTask?.attachment || ''}
-                          fileName={currentQueueTask?.originalDocName || form.getFieldValue('printName')}
-                          onChange={(url, uploadedName) => {
-                            form.setFieldsValue({ attachment: url });
-                            if (uploadedName && !form.getFieldValue('printName')) {
-                              form.setFieldsValue({ printName: uploadedName.replace(/\.[^/.]+$/, '') });
-                            }
-                            triggerSaveRecordDraft({ ...form.getFieldsValue(), attachment: url });
-                            if (ocrResult?.taskList && currentTaskIndex >= 0) {
-                              const updated = ocrResult.taskList.map((item, idx) =>
-                                idx === currentTaskIndex
-                                  ? { ...item, attachment: url, attachmentStatus: url ? 'available' : 'missing' }
-                                  : item
-                              );
-                              setOcrResult({ ...ocrResult, taskList: updated });
-                            }
-                          }}
-                          onUploadSuccess={(_url, uploadedName, file) => {
-                            const currentPrintName = form.getFieldValue('printName');
-                            if (!currentPrintName && uploadedName) {
-                              form.setFieldsValue({ printName: uploadedName.replace(/\.[^/.]+$/, '') });
-                            }
-                            form.setFieldsValue({ attachment: _url });
-                            if (file) {
-                              analyzeAndFillDocument(file);
-                            }
-                            triggerSaveRecordDraft({ ...form.getFieldsValue(), attachment: _url });
-                            if (ocrResult?.taskList && currentTaskIndex >= 0) {
-                              const updated = ocrResult.taskList.map((item, idx) =>
-                                idx === currentTaskIndex
-                                  ? {
-                                      ...item,
-                                      attachment: _url,
-                                      originalDocName: uploadedName || item.originalDocName,
-                                      attachmentStatus: 'available',
-                                    }
-                                  : item
-                              );
-                              setOcrResult({ ...ocrResult, taskList: updated });
-                            }
-                          }}
-                        />
-                        {currentQueueTask?.attachmentStatus === 'matched' && currentQueueTask?.matchedAttachmentPath && (
-                          <div style={{ marginTop: 4, display: 'flex', justifyContent: 'flex-end' }}>
-                            <Button
-                              type="link"
-                              size="small"
-                              style={{ fontSize: 11, padding: 0 }}
-                              onClick={() => setIsManualReplacingAttachment(false)}
-                            >
-                              ↩ 恢复使用微信匹配附件（{currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentName}）
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </Form.Item>
-                </Col>
-                <Col span={12}>
-                  <Form.Item key={`image-${currentQueueTask?.taskId || "manual"}`} name="resultImg" label={<span style={{ fontWeight: 600 }}>印刷成品效果图留样（可截图Ctrl+V）</span>} style={{ marginBottom: 6 }}>
-                    <ImageUpload contextKey={currentQueueTask?.taskId} disabled={savingRecord} placeholder="上传留样或按Ctrl+V粘贴" />
-                  </Form.Item>
-                </Col>
-              </Row>
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={5}>
+                    <Form.Item
+                      name="classIds"
+                      label={<span style={{ fontWeight: 600 }}>关联班级</span>}
+                      rules={[{ required: true, type: 'array', min: 1, message: '请选择关联班级' }]}
+                      normalize={(value, prevValue) => normalizeClassSelection(value, prevValue)}
+                      style={{ marginBottom: 6 }}
+                    >
+                      <TooltipSelect
+                        tooltip={selectedClassesTooltip}
+                        mode="multiple"
+                        maxTagCount="responsive"
+                        placeholder="选择班级（多选/全年级）"
+                        allowClear
+                        showSearch
+                        filterOption={(input, option) =>
+                          ((option?.label ?? '') as string).toLowerCase().includes(input.toLowerCase())
+                        }
+                        onChange={() => {
+                          const normalized = form.getFieldValue('classIds') || [];
+                          const resolved = resolveClassPayload(
+                            normalized,
+                            classList,
+                            form.getFieldValue('grade') || selectedGrade || ''
+                          );
+                          form.setFieldsValue({
+                            classId: resolved.classId,
+                            className: resolved.className,
+                            ...(resolved.grade ? { grade: resolved.grade } : {}),
+                          });
+                          triggerSaveRecordDraft(form.getFieldsValue(true));
+                        }}
+                        options={modalClassSelectOptions}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={3}>
+                    <Form.Item name="operator" label={<span style={{ fontWeight: 600 }}>经办人</span>} rules={[{ required: true, message: '请选择经办人' }]} style={{ marginBottom: 6 }}>
+                      <Select
+                        placeholder="经办人"
+                        showSearch
+                        allowClear
+                        options={operatorOptions}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={5}>
+                    <Form.Item name="printTime" label={<span style={{ fontWeight: 600 }}>印刷时间</span>} rules={[{ required: true }]} style={{ marginBottom: 6 }}>
+                      <DatePicker
+                        showTime
+                        format="YYYY-MM-DD HH:mm:ss"
+                        style={{ width: '100%' }}
+                        placeholder="选择印刷时间"
+                      />
+                    </Form.Item>
+                  </Col>
+                </Row>
 
-              {/* 第 6 行：补充备注独占整行 + 常用装订与工艺快捷标签 (24) */}
-              <Row gutter={10}>
-                <Col span={24}>
-                  <Form.Item
-                    name="remark"
-                    label={
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                        <span style={{ fontWeight: 600 }}>补充备注与装订要求</span>
-                        <span style={{ fontSize: 11, color: '#8c8c8c' }}>点击下方快捷标签可快速添加装订要求</span>
-                      </div>
-                    }
-                    style={{ marginBottom: 6 }}
-                    extra={
-                      <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 11, color: '#595959', fontWeight: 500 }}>常用工艺:</span>
-                        {[
-                          { label: '📌 骑马钉', text: '装订要求：骑马钉' },
-                          { label: '📎 左上角钉', text: '装订要求：左上角钉' },
-                          { label: '📎 两针角钉', text: '装订要求：两针角钉' },
-                          { label: '📘 胶装成册', text: '装订要求：胶装成册' },
-                          { label: '📖 加印彩封', text: '加印彩色封面' },
-                          { label: '📐 A3折页中缝', text: 'A3折页印中缝' },
-                          { label: '↔️ 横向打印', text: '页面需横向打印' },
-                          { label: '✂️ 裁切成两份', text: '印刷后裁切对开' },
-                          { label: '🔥 紧急先印', text: '急件优先印制' },
-                        ].map((item) => (
-                          <Tag
-                            key={item.label}
-                            color="cyan"
-                            style={{ cursor: 'pointer', fontSize: 11, margin: 0, padding: '1px 7px', borderRadius: 4 }}
-                            onClick={() => handleAppendRemarkTag(item.text)}
+                {/* 第 4 行：合并后的「用途与备注」（含可配置常用用途 + 装订工艺快捷标签） */}
+                <Row gutter={10}>
+                  <Col span={24}>
+                    <Form.Item noStyle shouldUpdate={(prev, cur) => prev.printCount !== cur.printCount || prev.printPurpose !== cur.printPurpose}>
+                      {({ getFieldValue }) => {
+                        const count = Number(getFieldValue('printCount') || 0);
+                        const isPurposeRequired = count <= 20;
+                        const curPurposeText: string = getFieldValue('printPurpose') || '';
+                        const activeTokens = new Set(
+                          curPurposeText
+                            .split(/[，,；;]+/)
+                            .map((s) => s.trim())
+                            .filter(Boolean)
+                        );
+                        return (
+                          <Form.Item
+                            name="printPurpose"
+                            label={
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <span style={{ fontWeight: 600 }}>用途与备注</span>
+                                <Typography.Text type={isPurposeRequired ? 'danger' : 'secondary'} style={{ fontSize: 11 }}>
+                                  {isPurposeRequired ? '（20份及以下必填）' : '（20份以上选填）'}
+                                </Typography.Text>
+                                <Button
+                                  type="link"
+                                  size="small"
+                                  icon={<SettingOutlined />}
+                                  onClick={() => openPresetConfig('purpose')}
+                                  style={{ padding: 0, height: 18, fontSize: 11 }}
+                                >
+                                  配置用途选项
+                                </Button>
+                              </div>
+                            }
+                            rules={[
+                              { required: isPurposeRequired, message: '印刷份数在20份及以下时，用途与备注为必填项' },
+                              { max: 300, message: '用途与备注不能超过300字' },
+                            ]}
+                            style={{ marginBottom: 6 }}
+                            extra={
+                              <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                                  <span style={{ fontSize: 10.5, color: '#595959', fontWeight: 500 }}>常用用途:</span>
+                                  {purposeOptions.map((label) => {
+                                    const active = activeTokens.has(label);
+                                    return (
+                                      <Tooltip key={label} title={label}>
+                                        <Tag
+                                          color={active ? 'blue' : 'geekblue'}
+                                          style={{
+                                            cursor: 'pointer',
+                                            fontSize: 11,
+                                            margin: 0,
+                                            padding: '0 6px',
+                                            lineHeight: '18px',
+                                            borderRadius: 4,
+                                            fontWeight: active ? 600 : 400,
+                                            maxWidth: 110,
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
+                                            whiteSpace: 'nowrap',
+                                          }}
+                                          onClick={() => handleTogglePurposeTag(label)}
+                                        >
+                                          {active ? `✓ ${label}` : label}
+                                        </Tag>
+                                      </Tooltip>
+                                    );
+                                  })}
+                                </div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                                  <span style={{ fontSize: 10.5, color: '#595959', fontWeight: 500 }}>装订工艺:</span>
+                                  {BINDING_CRAFT_TAGS.map((item) => {
+                                    const active = activeTokens.has(item.text);
+                                    return (
+                                      <Tag
+                                        key={item.label}
+                                        color={active ? 'green' : 'cyan'}
+                                        style={{
+                                          cursor: 'pointer',
+                                          fontSize: 10.5,
+                                          margin: 0,
+                                          padding: '0 5px',
+                                          lineHeight: '17px',
+                                          borderRadius: 4,
+                                          fontWeight: active ? 600 : 400,
+                                        }}
+                                        onClick={() => handleTogglePurposeTag(item.text)}
+                                      >
+                                        {active ? `✓ ${item.label}` : item.label}
+                                      </Tag>
+                                    );
+                                  })}
+                                  <Tag
+                                    color="default"
+                                    style={{ cursor: 'pointer', fontSize: 10.5, margin: 0, padding: '0 5px', lineHeight: '17px', borderRadius: 4 }}
+                                    onClick={() => handleTogglePurposeTag('__CLEAR__')}
+                                  >
+                                    清空
+                                  </Tag>
+                                </div>
+                              </div>
+                            }
                           >
-                            {item.label}
-                          </Tag>
-                        ))}
-                        <Tag
-                          color="default"
-                          style={{ cursor: 'pointer', fontSize: 11, margin: 0, padding: '1px 6px', borderRadius: 4 }}
-                          onClick={() => handleAppendRemarkTag('__CLEAR__')}
-                        >
-                          清空备注
-                        </Tag>
-                      </div>
-                    }
-                  >
-                    <Input placeholder="输入装订要求（骑马钉/角钉）、考试时间、送达教研组等补充说明" allowClear />
-                  </Form.Item>
-                </Col>
-              </Row>
+                            <TooltipInput
+                              tooltip={watchedPrintPurpose && watchedPrintPurpose.length > 24 ? watchedPrintPurpose : undefined}
+                              maxLength={300}
+                              placeholder="点选下方常用用途或装订工艺，或手动输入用途、装订要求等补充说明（不超过300字）"
+                              allowClear
+                            />
+                          </Form.Item>
+                        );
+                      }}
+                    </Form.Item>
+                  </Col>
+                </Row>
 
-              {/* 第 7 区：智能文印核对与辅助工作台卡片（Card），彻底盘活下半部分空间 */}
+                {/* 第 5 行：原稿电子附件 (13) + 印刷成品留样 (11) 紧凑并排 */}
+                <Row gutter={10}>
+                  <Col span={13}>
+                    <Form.Item
+                      key={currentQueueTask?.taskId || 'manual'}
+                      name="attachment"
+                      label={<span style={{ fontWeight: 600 }}>原稿电子文件 / 附件</span>}
+                      style={{ marginBottom: 6 }}
+                    >
+                      {currentQueueTask?.attachmentStatus === 'matched' && currentQueueTask?.matchedAttachmentPath && !isManualReplacingAttachment ? (
+                        <div
+                          data-testid="matched-attachment-card"
+                          style={{
+                            fontSize: 12,
+                            background: '#f6ffed',
+                            border: '1px solid #b7eb8f',
+                            borderRadius: 6,
+                            padding: '6px 10px',
+                            boxSizing: 'border-box',
+                            width: '100%',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <span style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                              <span style={{ color: '#274916', fontWeight: 600, flexShrink: 0, fontSize: 11.5 }}>📎 已匹配:</span>
+                              <Tooltip title={currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentName}>
+                                <a
+                                  style={{ color: '#0958d9', textDecoration: 'underline', cursor: 'pointer', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}
+                                  onClick={() => handleOpenMatchedAttachment(currentQueueTask.matchedAttachmentKey, currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentName)}
+                                >
+                                  {currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentName}
+                                </a>
+                              </Tooltip>
+                            </span>
+                            <Space size={4} style={{ flexShrink: 0 }}>
+                              <Button
+                                type="primary"
+                                size="small"
+                                icon={<EyeOutlined />}
+                                data-testid="open-matched-file-btn"
+                                onClick={() => handleOpenMatchedAttachment(currentQueueTask.matchedAttachmentKey, currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentName)}
+                              >
+                                打开原稿
+                              </Button>
+                              <Button
+                                type="link"
+                                size="small"
+                                icon={<ReloadOutlined />}
+                                style={{ padding: '0 2px', fontSize: 11 }}
+                                onClick={() => setIsManualReplacingAttachment(true)}
+                              >
+                                替换
+                              </Button>
+                            </Space>
+                          </div>
+                          {matchedAnalysisStatus.taskId === currentQueueTask.taskId && (
+                            <div style={{ marginTop: 4, paddingTop: 4, borderTop: '1px dashed #b7eb8f', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                              <Tooltip title={matchedAnalysisStatus.text} placement="topLeft">
+                                <span
+                                  style={{
+                                    color: matchedAnalysisStatus.loading ? '#1677ff' : '#595959',
+                                    fontSize: 11,
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    flex: 1,
+                                    minWidth: 0,
+                                  }}
+                                >
+                                  {matchedAnalysisStatus.loading && <ClockCircleOutlined spin style={{ marginRight: 4 }} />}
+                                  {matchedAnalysisStatus.text}
+                                </span>
+                              </Tooltip>
+                              {!matchedAnalysisStatus.loading && (
+                                <Button
+                                  type="link"
+                                  size="small"
+                                  style={{ padding: 0, fontSize: 11, flexShrink: 0, height: 18 }}
+                                  onClick={() => {
+                                    const file = exportAttachmentFilesRef.current.get(currentQueueTask.matchedAttachmentKey!);
+                                    if (file instanceof File) matchedDocumentAnalysisRef.current.delete(file);
+                                    const state = currentQueueTask.taskId ? taskRulesRef.current.get(currentQueueTask.taskId) : undefined;
+                                    if (state) {
+                                      state.manual.delete('pageCount');
+                                      state.manual.delete('printSide');
+                                    }
+                                    setMatchedAnalysisRetry((n) => n + 1);
+                                  }}
+                                >
+                                  重读页数
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div>
+                          <FileUpload
+                            contextKey={currentQueueTask?.taskId}
+                            disabled={savingRecord}
+                            accept=".doc,.docx,.docm,.pdf,.xls,.xlsx,.xlsm,.ppt,.pptx,.pptm,.txt,.zip,.rar,.7z,.wps,image/*"
+                            placeholder="上传原稿或粘贴文件"
+                            value={watchedAttachment || (form.getFieldValue('attachment') as string) || currentQueueTask?.attachment || ''}
+                            fileName={currentQueueTask?.originalDocName || form.getFieldValue('printName')}
+                            onChange={(url, uploadedName) => {
+                              form.setFieldsValue({ attachment: url });
+                              if (uploadedName && !form.getFieldValue('printName')) {
+                                form.setFieldsValue({ printName: uploadedName.replace(/\.[^/.]+$/, '') });
+                              }
+                              triggerSaveRecordDraft({ ...form.getFieldsValue(), attachment: url });
+                              if (ocrResult?.taskList && currentTaskIndex >= 0) {
+                                const updated = ocrResult.taskList.map((item, idx) =>
+                                  idx === currentTaskIndex
+                                    ? { ...item, attachment: url, attachmentStatus: url ? 'available' : 'missing' }
+                                    : item
+                                );
+                                setOcrResult({ ...ocrResult, taskList: updated });
+                              }
+                            }}
+                            onUploadSuccess={(_url, uploadedName, file) => {
+                              const currentPrintName = form.getFieldValue('printName');
+                              if (!currentPrintName && uploadedName) {
+                                form.setFieldsValue({ printName: uploadedName.replace(/\.[^/.]+$/, '') });
+                              }
+                              form.setFieldsValue({ attachment: _url });
+                              if (file) {
+                                analyzeAndFillDocument(file);
+                              }
+                              triggerSaveRecordDraft({ ...form.getFieldsValue(), attachment: _url });
+                              if (ocrResult?.taskList && currentTaskIndex >= 0) {
+                                const updated = ocrResult.taskList.map((item, idx) =>
+                                  idx === currentTaskIndex
+                                    ? {
+                                        ...item,
+                                        attachment: _url,
+                                        originalDocName: uploadedName || item.originalDocName,
+                                        attachmentStatus: 'available',
+                                      }
+                                    : item
+                                );
+                                setOcrResult({ ...ocrResult, taskList: updated });
+                              }
+                            }}
+                          />
+                          {currentQueueTask?.attachmentStatus === 'matched' && currentQueueTask?.matchedAttachmentPath && (
+                            <div style={{ marginTop: 2, display: 'flex', justifyContent: 'flex-end' }}>
+                              <Tooltip title={currentQueueTask.originalDocName || currentQueueTask.matchedAttachmentName}>
+                                <Button
+                                  type="link"
+                                  size="small"
+                                  style={{ fontSize: 11, padding: 0, height: 18, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                                  onClick={() => setIsManualReplacingAttachment(false)}
+                                >
+                                  ↩ 恢复微信匹配附件
+                                </Button>
+                              </Tooltip>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </Form.Item>
+                  </Col>
+                  <Col span={11}>
+                    <Form.Item key={`image-${currentQueueTask?.taskId || 'manual'}`} name="resultImg" label={<span style={{ fontWeight: 600 }}>印刷成品留样（可截图Ctrl+V）</span>} style={{ marginBottom: 6 }}>
+                      <ImageUpload contextKey={currentQueueTask?.taskId} disabled={savingRecord} placeholder="上传留样或Ctrl+V粘贴" />
+                    </Form.Item>
+                  </Col>
+                </Row>
+              </div>
+
+              {/* 第 6 区：智能查重与试卷答案拆分紧凑辅助栏 */}
               <div
                 style={{
-                  marginTop: 4,
                   background: '#F8FAFC',
                   border: '1px solid #E2E8F0',
-                  borderRadius: 8,
-                  padding: '8px 12px',
-                  boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+                  borderRadius: 6,
+                  padding: '6px 10px',
+                  flexShrink: 0,
                 }}
               >
-                {/* 模块 A：智能查重与状态核验 */}
-                <div style={{ marginBottom: 6, paddingBottom: 6, borderBottom: '1px dashed #E2E8F0' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                      {currentQueueTask?.existingRecordDesc ? (
-                        <span style={{ color: '#d46b08', fontWeight: 600 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingBottom: !isEdit ? 4 : 0, borderBottom: !isEdit ? '1px dashed #E2E8F0' : undefined }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                    {currentQueueTask?.existingRecordDesc ? (
+                      <Tooltip title={`排重预警：${currentQueueTask.existingRecordDesc}`}>
+                        <span style={{ color: '#d46b08', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           ⚠️ 排重预警：{currentQueueTask.existingRecordDesc}
                         </span>
-                      ) : (
-                        <span style={{ color: '#389e0d', fontWeight: 500, display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <CheckCircleOutlined /> 智能查重：未检索到近期同名登记记录，可正常印制
+                      </Tooltip>
+                    ) : (
+                      <Tooltip title="智能查重：未检索到近期同名登记记录，可正常印制">
+                        <span style={{ color: '#389e0d', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          <CheckCircleOutlined style={{ flexShrink: 0 }} /> 智能查重：未发现近期同名登记，可正常印制
                         </span>
-                      )}
-                      {currentQueueTask?.reviewReasons && currentQueueTask.reviewReasons.length > 0 && (
-                        <Space size={4}>
-                          {currentQueueTask.reviewReasons.map((r: string, idx: number) => (
-                            <Tag key={idx} color="orange" style={{ margin: 0, fontSize: 10, padding: '0 4px' }}>
+                      </Tooltip>
+                    )}
+                    {currentQueueTask?.reviewReasons && currentQueueTask.reviewReasons.length > 0 && (
+                      <Tooltip title={currentQueueTask.reviewReasons.join('；')}>
+                        <Space size={3} style={{ flexShrink: 0 }}>
+                          {currentQueueTask.reviewReasons.slice(0, 2).map((r: string, idx: number) => (
+                            <Tag key={idx} color="orange" style={{ margin: 0, fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>
                               {r}
                             </Tag>
                           ))}
+                          {currentQueueTask.reviewReasons.length > 2 && (
+                            <Tag color="orange" style={{ margin: 0, fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>
+                              +{currentQueueTask.reviewReasons.length - 2}
+                            </Tag>
+                          )}
                         </Space>
-                      )}
-                    </div>
-                    <Space size={8}>
-                      <Button
-                        size="small"
-                        type="link"
-                        icon={<FolderOpenOutlined />}
-                        onClick={() => setExportModalOpen(true)}
-                        style={{ fontSize: 12, padding: 0 }}
-                      >
-                        导入微信导出目录
-                      </Button>
-                      <Button
-                        size="small"
-                        type="link"
-                        icon={<MessageOutlined />}
-                        onClick={() => {
-                          setRawText('');
-                          setTextModalOpen(true);
-                        }}
-                        style={{ fontSize: 12, padding: 0 }}
-                      >
-                        微信群消息智能解析
-                      </Button>
-                    </Space>
+                      </Tooltip>
+                    )}
                   </div>
+                  <Space size={8} style={{ flexShrink: 0 }}>
+                    <Button
+                      size="small"
+                      type="link"
+                      icon={<FolderOpenOutlined />}
+                      onClick={() => setExportModalOpen(true)}
+                      style={{ fontSize: 11.5, padding: 0, height: 18 }}
+                    >
+                      导入微信导出目录
+                    </Button>
+                    <Button
+                      size="small"
+                      type="link"
+                      icon={<MessageOutlined />}
+                      onClick={() => {
+                        setRawText('');
+                        setTextModalOpen(true);
+                      }}
+                      style={{ fontSize: 11.5, padding: 0, height: 18 }}
+                    >
+                      微信消息解析
+                    </Button>
+                  </Space>
                 </div>
 
-                {/* 模块 B：试卷与答案智能拆分工作区 */}
                 {!isEdit && (
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Checkbox
-                        checked={splitAnswer}
-                        onChange={(e) => handleSplitAnswerToggle(e.target.checked)}
-                        style={{ fontSize: 12 }}
-                      >
-                        <span style={{ color: splitAnswer ? '#1677ff' : '#262626', fontWeight: 600 }}>
-                          📑 试卷与答案合并文件智能拆分（自动拆分为【试卷】与【答案】两条独立台账，分别加纸）
-                        </span>
-                      </Checkbox>
+                  <div style={{ marginTop: 4 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <Tooltip title="常见于年级试卷印制：如试卷 5 页（前 4 页试卷印 160 份，第 5 页答案仅印 2 份备课）。开启后系统自动拆分为【试卷】与【答案】两条独立台账并分别加纸。">
+                        <Checkbox
+                          checked={splitAnswer}
+                          onChange={(e) => handleSplitAnswerToggle(e.target.checked)}
+                          style={{ fontSize: 11.5 }}
+                        >
+                          <span style={{ color: splitAnswer ? '#1677ff' : '#262626', fontWeight: 600 }}>
+                            📑 试卷与答案合并文件智能拆分（自动拆分为【试卷】与【答案】两条独立台账）
+                          </span>
+                        </Checkbox>
+                      </Tooltip>
                       {splitAnswer && (
-                        <Tag color="green" style={{ margin: 0, fontSize: 10 }}>
-                          拆分模式已激活
+                        <Tag color="green" style={{ margin: 0, fontSize: 10, lineHeight: '16px', flexShrink: 0 }}>
+                          拆分已激活
                         </Tag>
                       )}
                     </div>
 
-                    {splitAnswer ? (
+                    {splitAnswer && (
                       <div
                         style={{
-                          marginTop: 10,
-                          padding: '10px 12px',
+                          marginTop: 5,
+                          padding: '6px 10px',
                           background: '#FFFFFF',
                           border: '1px solid #B7EB8F',
                           borderRadius: 6,
                         }}
                       >
-                        <Row gutter={12}>
+                        <Row gutter={10} align="middle">
                           <Col span={8}>
                             <Form.Item
                               name="answerPageCount"
-                              label={<span style={{ fontWeight: 500 }}>答案所占页数</span>}
-                              rules={[{ required: true, message: '请输入答案页数' }]}
-                              style={{ marginBottom: 4 }}
-                              extra={
-                                <div style={{ fontSize: 11, color: '#389E0D', marginTop: 2 }}>
-                                  试卷正文折合: <b>{Math.max(1, (form.getFieldValue('pageCount') || 1) - (form.getFieldValue('answerPageCount') || 1))}</b> 页
-                                </div>
+                              label={
+                                <Space size={4}>
+                                  <span style={{ fontWeight: 500, fontSize: 11.5 }}>答案页数</span>
+                                  <span style={{ fontSize: 10.5, color: '#389E0D' }}>
+                                    (试卷 {Math.max(1, (form.getFieldValue('pageCount') || 1) - (form.getFieldValue('answerPageCount') || 1))} 页)
+                                  </span>
+                                </Space>
                               }
+                              rules={[{ required: true, message: '请输入答案页数' }]}
+                              style={{ marginBottom: 0 }}
                             >
                               <InputNumber
                                 min={1}
@@ -3994,14 +4221,12 @@ const PrintRecordPage: React.FC = () => {
                           <Col span={9}>
                             <Form.Item
                               name="answerPrintCount"
-                              label={<span style={{ fontWeight: 500 }}>答案印制份数</span>}
-                              rules={[{ required: true, message: '请输入答案份数' }]}
-                              style={{ marginBottom: 4 }}
-                              extra={
-                                <Space size={4} style={{ marginTop: 2 }}>
+                              label={
+                                <Space size={4}>
+                                  <span style={{ fontWeight: 500, fontSize: 11.5 }}>答案份数</span>
                                   <Tag
                                     color="blue"
-                                    style={{ cursor: 'pointer', fontSize: 10, padding: '0 4px', margin: 0 }}
+                                    style={{ cursor: 'pointer', fontSize: 10, padding: '0 4px', margin: 0, lineHeight: '15px' }}
                                     onClick={() => {
                                       form.setFieldsValue({ answerPrintCount: 2 });
                                       setAnswerPrintCount(2);
@@ -4011,11 +4236,11 @@ const PrintRecordPage: React.FC = () => {
                                       triggerSaveRecordDraft({ ...current, answerPrintCount: 2 });
                                     }}
                                   >
-                                    备课 2份
+                                    2份
                                   </Tag>
                                   <Tag
                                     color="cyan"
-                                    style={{ cursor: 'pointer', fontSize: 10, padding: '0 4px', margin: 0 }}
+                                    style={{ cursor: 'pointer', fontSize: 10, padding: '0 4px', margin: 0, lineHeight: '15px' }}
                                     onClick={() => {
                                       const mainCount = form.getFieldValue('printCount') || 50;
                                       form.setFieldsValue({ answerPrintCount: mainCount });
@@ -4026,10 +4251,12 @@ const PrintRecordPage: React.FC = () => {
                                       triggerSaveRecordDraft({ ...current, answerPrintCount: mainCount });
                                     }}
                                   >
-                                    同试卷份数
+                                    同试卷
                                   </Tag>
                                 </Space>
                               }
+                              rules={[{ required: true, message: '请输入答案份数' }]}
+                              style={{ marginBottom: 0 }}
                             >
                               <InputNumber
                                 min={1}
@@ -4050,9 +4277,9 @@ const PrintRecordPage: React.FC = () => {
                           <Col span={7}>
                             <Form.Item
                               name="answerPrintSide"
-                              label={<span style={{ fontWeight: 500 }}>答案印刷方式</span>}
+                              label={<span style={{ fontWeight: 500, fontSize: 11.5 }}>答案印刷方式</span>}
                               rules={[{ required: true }]}
-                              style={{ marginBottom: 4 }}
+                              style={{ marginBottom: 0 }}
                             >
                               <Radio.Group
                                 buttonStyle="solid"
@@ -4065,16 +4292,12 @@ const PrintRecordPage: React.FC = () => {
                                   triggerSaveRecordDraft({ ...current, answerPrintSide: e.target.value });
                                 }}
                               >
-                                <Radio.Button value="1" style={{ flex: 1, textAlign: 'center' }}>单面印</Radio.Button>
-                                <Radio.Button value="2" style={{ flex: 1, textAlign: 'center' }}>双面印</Radio.Button>
+                                <Radio.Button value="1" style={{ flex: 1, textAlign: 'center', padding: '0 4px' }}>单面印</Radio.Button>
+                                <Radio.Button value="2" style={{ flex: 1, textAlign: 'center', padding: '0 4px' }}>双面印</Radio.Button>
                               </Radio.Group>
                             </Form.Item>
                           </Col>
                         </Row>
-                      </div>
-                    ) : (
-                      <div style={{ marginTop: 4, fontSize: 11, color: '#8c8c8c' }}>
-                        💡 常见于年级试卷印制：如试卷 5 页（前 4 页试卷印 160 份，第 5 页答案仅印 2 份备课）。开启后系统将自动生成两条关联出库单。
                       </div>
                     )}
                   </div>
@@ -4613,32 +4836,90 @@ const PrintRecordPage: React.FC = () => {
 
           <Row gutter={10}>
             <Col span={24}>
-              <Form.Item noStyle shouldUpdate={(prev, cur) => prev.printCount !== cur.printCount}>
+              <Form.Item noStyle shouldUpdate={(prev, cur) => prev.printCount !== cur.printCount || prev.printPurpose !== cur.printPurpose}>
                 {({ getFieldValue }) => {
                   const count = Number(getFieldValue('printCount') || 0);
                   const isPurposeRequired = count <= 20;
+                  const curText: string = getFieldValue('printPurpose') || '';
+                  const activeTokens = new Set(
+                    curText
+                      .split(/[，,；;]+/)
+                      .map((s) => s.trim())
+                      .filter(Boolean)
+                  );
                   return (
                     <Form.Item
                       name="printPurpose"
                       label={
-                        <Space size={4}>
-                          <span>文印用途</span>
-                          <Typography.Text type={isPurposeRequired ? "danger" : "secondary"} style={{ fontSize: 12 }}>
+                        <Space size={6}>
+                          <span>用途与备注</span>
+                          <Typography.Text type={isPurposeRequired ? 'danger' : 'secondary'} style={{ fontSize: 12 }}>
                             {isPurposeRequired ? '（20份及以下必填）' : '（20份以上选填）'}
                           </Typography.Text>
+                          <Button
+                            type="link"
+                            size="small"
+                            icon={<SettingOutlined />}
+                            onClick={() => openPresetConfig('purpose')}
+                            style={{ padding: 0, height: 18, fontSize: 11 }}
+                          >
+                            配置用途选项
+                          </Button>
                         </Space>
                       }
                       rules={[
-                        { required: isPurposeRequired, message: '印刷份数在20份及以下时，文印用途为必填项' },
-                        { max: 300, message: '用途描述不能超过300字' },
+                        { required: isPurposeRequired, message: '印刷份数在20份及以下时，用途与备注为必填项' },
+                        { max: 300, message: '用途与备注不能超过300字' },
                       ]}
-                      style={{ marginBottom: 10 }}
+                      style={{ marginBottom: 8 }}
+                      extra={
+                        <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                            <span style={{ fontSize: 10.5, color: '#595959' }}>常用用途:</span>
+                            {purposeOptions.map((label) => {
+                              const active = activeTokens.has(label);
+                              return (
+                                <Tag
+                                  key={label}
+                                  color={active ? 'blue' : 'geekblue'}
+                                  style={{ cursor: 'pointer', fontSize: 11, margin: 0, padding: '0 6px', lineHeight: '18px' }}
+                                  onClick={() => handleToggleEditPurposeTag(label)}
+                                >
+                                  {active ? `✓ ${label}` : label}
+                                </Tag>
+                              );
+                            })}
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                            <span style={{ fontSize: 10.5, color: '#595959' }}>装订工艺:</span>
+                            {BINDING_CRAFT_TAGS.map((item) => {
+                              const active = activeTokens.has(item.text);
+                              return (
+                                <Tag
+                                  key={item.label}
+                                  color={active ? 'green' : 'cyan'}
+                                  style={{ cursor: 'pointer', fontSize: 10.5, margin: 0, padding: '0 5px', lineHeight: '17px' }}
+                                  onClick={() => handleToggleEditPurposeTag(item.text)}
+                                >
+                                  {active ? `✓ ${item.label}` : item.label}
+                                </Tag>
+                              );
+                            })}
+                            <Tag
+                              color="default"
+                              style={{ cursor: 'pointer', fontSize: 10.5, margin: 0, padding: '0 5px', lineHeight: '17px' }}
+                              onClick={() => handleToggleEditPurposeTag('__CLEAR__')}
+                            >
+                              清空
+                            </Tag>
+                          </div>
+                        </div>
+                      }
                     >
-                      <Input.TextArea
-                        rows={2}
+                      <TooltipInput
+                        tooltip={watchedEditPurpose && watchedEditPurpose.length > 24 ? watchedEditPurpose : undefined}
                         maxLength={300}
-                        showCount
-                        placeholder="请输入文印用途说明（如：教学测试卷、班级周报等，不超过300字）"
+                        placeholder="点选下方常用用途或装订工艺，或输入补充说明（不超过300字）"
                         allowClear
                       />
                     </Form.Item>
@@ -4649,7 +4930,7 @@ const PrintRecordPage: React.FC = () => {
           </Row>
 
           <Row gutter={10}>
-            <Col span={6}>
+            <Col span={10}>
               <Form.Item
                 name="classIds"
                 label="班级"
@@ -4681,19 +4962,14 @@ const PrintRecordPage: React.FC = () => {
                 />
               </Form.Item>
             </Col>
-            <Col span={5}>
+            <Col span={6}>
               <Form.Item name="operator" label="经办人" style={{ marginBottom: 8 }}>
                 <Input placeholder="经办人姓名" />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col span={8}>
               <Form.Item name="printTime" label="印刷时间" style={{ marginBottom: 8 }}>
                 <DatePicker showTime format="YYYY-MM-DD HH:mm:ss" style={{ width: '100%' }} placeholder="选择时间" />
-              </Form.Item>
-            </Col>
-            <Col span={7}>
-              <Form.Item name="remark" label="备注" style={{ marginBottom: 8 }}>
-                <Input placeholder="装订要求或补充说明" />
               </Form.Item>
             </Col>
           </Row>
@@ -4836,8 +5112,8 @@ const PrintRecordPage: React.FC = () => {
                 <Text type="secondary">未生成出库单</Text>
               )}
             </Descriptions.Item>
-            <Descriptions.Item label="文印用途" span={2}>
-              {currentRecord.printPurpose || currentRecord.purpose || '-'}
+            <Descriptions.Item label="用途与备注" span={2}>
+              {mergePurposeAndRemark(currentRecord.printPurpose || currentRecord.purpose, currentRecord.remark) || '-'}
             </Descriptions.Item>
             <Descriptions.Item label="原稿附件" span={2}>
               {currentRecord.attachment ? (
@@ -4860,9 +5136,6 @@ const PrintRecordPage: React.FC = () => {
               ) : (
                 '暂无成品图片'
               )}
-            </Descriptions.Item>
-            <Descriptions.Item label="备注说明" span={2}>
-              {currentRecord.remark || '-'}
             </Descriptions.Item>
           </Descriptions>
         )}
@@ -4946,6 +5219,12 @@ const PrintRecordPage: React.FC = () => {
           </Row>
         </Form>
       </Modal>
+      <PrintPurposeConfigModal
+        open={presetConfigOpen}
+        initialTab={presetConfigTab}
+        onClose={() => setPresetConfigOpen(false)}
+        onUpdated={loadPrintPresets}
+      />
     </PageContainer>
   );
 };

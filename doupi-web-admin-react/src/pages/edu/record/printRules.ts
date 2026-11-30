@@ -283,6 +283,102 @@ export function resolveClassPayload(
   };
 }
 
+/** 文印用途快捷选项对应的系统字典编码与默认兜底项 */
+export const PRINT_PURPOSE_DICT_TYPE = 'edu_print_purpose';
+export const DEFAULT_PRINT_PURPOSE_OPTIONS = [
+  '课件',
+  '个辅',
+  '试卷',
+  '练习作业',
+  '教研资料',
+  '班级周报',
+  '复习提纲',
+  '行政通知',
+];
+
+/** 文印常用印刷份数对应的系统字典编码与默认兜底项 */
+export const PRINT_COUNT_DICT_TYPE = 'edu_print_count_preset';
+export interface PrintCountPreset {
+  label: string;
+  count: number;
+}
+export const DEFAULT_PRINT_COUNT_PRESETS: PrintCountPreset[] = [
+  { label: '备课 2份', count: 2 },
+  { label: '单班 45份', count: 45 },
+  { label: '两班 90份', count: 90 },
+  { label: '年级 160份', count: 160 },
+  { label: '大年级 320份', count: 320 },
+];
+
+/** 从系统字典数据解析常用印刷份数（过滤非法非正整数，按 dictSort 排序；空时回退默认项） */
+export function parsePrintCountPresetsFromDict(
+  rows: Array<{ dictLabel?: string; dictValue?: string | number; dictSort?: number; status?: string }> | null | undefined
+): PrintCountPreset[] {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return DEFAULT_PRINT_COUNT_PRESETS;
+  }
+  const parsed = [...rows]
+    .filter((r) => r && r.status !== '1')
+    .sort((a, b) => Number(a.dictSort ?? 0) - Number(b.dictSort ?? 0))
+    .map((r) => {
+      const count = Number(r.dictValue);
+      const label = (r.dictLabel || '').trim() || (Number.isFinite(count) && count > 0 ? `${count}份` : '');
+      return { label, count };
+    })
+    .filter((item) => Number.isFinite(item.count) && item.count > 0 && item.label.length > 0);
+  return parsed.length > 0 ? parsed : DEFAULT_PRINT_COUNT_PRESETS;
+}
+
+/** 从系统字典数据解析文印用途快捷选项（按 dictSort 排序；空时回退默认项） */
+export function parsePrintPurposeOptionsFromDict(
+  rows: Array<{ dictLabel?: string; dictValue?: string; dictSort?: number; status?: string }> | null | undefined
+): string[] {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return DEFAULT_PRINT_PURPOSE_OPTIONS;
+  }
+  const parsed = [...rows]
+    .filter((r) => r && r.status !== '1')
+    .sort((a, b) => Number(a.dictSort ?? 0) - Number(b.dictSort ?? 0))
+    .map((r) => (r.dictLabel || r.dictValue || '').trim())
+    .filter(Boolean);
+  return parsed.length > 0 ? Array.from(new Set(parsed)) : DEFAULT_PRINT_PURPOSE_OPTIONS;
+}
+
+/**
+ * 合并历史记录中的「文印用途」与「补充备注」，自动去重且保留双方有效信息
+ */
+export function mergePurposeAndRemark(
+  purpose?: string | null,
+  remark?: string | null
+): string {
+  const p = (purpose || '').trim();
+  const r = (remark || '').trim();
+  if (!p) return r;
+  if (!r) return p;
+  if (p === r || p.includes(r)) return p;
+  if (r.includes(p)) return r;
+  return `${p}，${r}`;
+}
+
+/**
+ * 向「用途与备注」文本中切换/追加快捷标签（若已存在则移除，不存在则追加，传 __CLEAR__ 清空）
+ */
+export function togglePurposeOrRemarkTag(currentText: string | null | undefined, tagText: string): string {
+  if (tagText === '__CLEAR__') return '';
+  const cleanTag = tagText.trim();
+  if (!cleanTag) return (currentText || '').trim();
+  const parts = (currentText || '')
+    .split(/[，,；;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const existsIdx = parts.indexOf(cleanTag);
+  if (existsIdx >= 0) {
+    parts.splice(existsIdx, 1);
+    return parts.join('，');
+  }
+  return [...parts, cleanTag].join('，');
+}
+
 /** 格式化模板与预览额外用纸只读展示文案 */
 export function formatExtraPaperLabel(
   record?: { templatePaperCount?: number | null; previewPaperCount?: number | null } | null,
