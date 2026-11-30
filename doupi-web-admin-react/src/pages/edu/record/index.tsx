@@ -456,7 +456,19 @@ const PrintRecordPage: React.FC = () => {
     const state=activeTaskIdRef.current ? taskRulesRef.current.get(activeTaskIdRef.current) : undefined;
     if(ocrResult && state) {
       state.manual.add('paperType');
-      form.setFieldsValue({...derivePrintFields(state.task,{...form.getFieldsValue(true),paperType},state.manual),paperGoodsId:matchedId});
+      const derived = derivePrintFields(state.task,{...form.getFieldsValue(true),paperType},state.manual);
+      form.setFieldsValue({...derived,paperGoodsId:matchedId});
+      const updated = form.getFieldsValue(true);
+      setPreviewTotalSheets(computePreviewSheets(updated, Boolean(updated.splitAnswer), null));
+      if (state.task.sourcePageCount && state.task.sourcePageCount > 0 && activeTaskIdRef.current) {
+        const srcPages = state.task.sourcePageCount;
+        const srcPaper = state.task.sourcePaperType;
+        const convertedText =
+          derived.pageCount && derived.pageCount !== srcPages && srcPaper
+            ? `原稿 ${srcPages} 页（${srcPaper}）→ 已换算为 ${derived.paperType} 共 ${derived.pageCount} 页（请核对打印预览）`
+            : `原稿 ${srcPages} 页${srcPaper ? `（${srcPaper}）` : ''}（请核对打印预览）`;
+        setMatchedAnalysisStatus({ taskId: activeTaskIdRef.current, loading: false, text: convertedText });
+      }
       return;
     }
     if (sourcePageInfoRef.current && sourcePageInfoRef.current.pageCount > 0) {
@@ -1488,7 +1500,24 @@ const PrintRecordPage: React.FC = () => {
       taskDraftsRef.current.set(task.taskId!, currentValues);
       setPreviewTotalSheets(computePreviewSheets(currentValues, Boolean(currentValues.splitAnswer), null));
       setOcrResult(previous => previous ? {...previous,taskList:previous.taskList.map(item=>item.taskId===task.taskId ? {...item,sourcePageCount:pages,sourcePaperType:analysis.sourcePaperType || undefined} : item)} : previous);
-      setMatchedAnalysisStatus({taskId:task.taskId,loading:false,text:`原稿 ${pages} 页${ext==='pdf' ? '' : '（Word 保存的页数，请核对打印预览）'}`});
+      const srcPaper = analysis.sourcePaperType;
+      const isEstimated = Boolean((analysis as any).estimated || (typeof analysis.msg === 'string' && analysis.msg.includes('估算')));
+      const pagePrefix = `原稿${isEstimated ? '约 ' : ' '}${pages} 页${srcPaper ? `（${srcPaper}）` : ''}`;
+      const convertedPart =
+        fields.pageCount && fields.pageCount !== pages && fields.paperType
+          ? ` → 已换算为 ${fields.paperType} 共 ${fields.pageCount} 页`
+          : '';
+      const suffixPart =
+        ext === 'pdf'
+          ? ''
+          : isEstimated
+            ? '（Word 元数据未更新，按内容估算，请核对打印预览）'
+            : '（Word 识别页数，请核对打印预览）';
+      setMatchedAnalysisStatus({
+        taskId: task.taskId,
+        loading: false,
+        text: `${pagePrefix}${convertedPart}${suffixPart}`,
+      });
     });
     return () => { cancelled = true; };
   }, [modalOpen,isEdit,currentQueueTask?.taskId,currentQueueTask?.matchedAttachmentKey,matchedAnalysisRetry]);
@@ -3620,6 +3649,11 @@ const PrintRecordPage: React.FC = () => {
                                 onClick={() => {
                                   const file = exportAttachmentFilesRef.current.get(currentQueueTask.matchedAttachmentKey!);
                                   if (file instanceof File) matchedDocumentAnalysisRef.current.delete(file);
+                                  const state = currentQueueTask.taskId ? taskRulesRef.current.get(currentQueueTask.taskId) : undefined;
+                                  if (state) {
+                                    state.manual.delete('pageCount');
+                                    state.manual.delete('printSide');
+                                  }
                                   setMatchedAnalysisRetry((n) => n + 1);
                                 }}
                               >
