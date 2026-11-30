@@ -9,6 +9,11 @@ import {
   DEFAULT_PREVIEW_PAPER_COUNT,
   isLegacyExtraPaperRecord,
   formatExtraPaperLabel,
+  ALL_GRADE_CLASS_VALUE,
+  ALL_GRADE_CLASS_LABEL,
+  normalizeClassSelection,
+  parseClassSelectionFromRecord,
+  resolveClassPayload,
 } from './printRules';
 import ChatCandidateList from './ChatCandidateList';
 import ChatDebugPanel from './ChatDebugPanel';
@@ -286,6 +291,7 @@ const PrintRecordPage: React.FC = () => {
 
   // 追踪当前选中的关联用纸物品，用于动态换算库存与耗纸量
   const watchedPaperGoodsId = Form.useWatch('paperGoodsId', form);
+  const watchedClassIds = Form.useWatch('classIds', form);
   const currentPaperGoods = React.useMemo(() => {
     if (watchedPaperGoodsId == null) return undefined;
     return paperGoodsList.find((g) => String(g.goodsId) === String(watchedPaperGoodsId));
@@ -1111,6 +1117,7 @@ const PrintRecordPage: React.FC = () => {
   const handleOpenAdd = async () => {
     const loaded = await loadBaseData();
     const currentPaperList = loaded?.paperGoodsList || paperGoodsList;
+    const currentClassList = loaded?.classList || classList;
     form.resetFields();
     setIsEdit(false);
     setEditId(null);
@@ -1131,6 +1138,7 @@ const PrintRecordPage: React.FC = () => {
       setAnswerPrintSide(draft.formValues.answerPrintSide || '1');
       form.setFieldsValue({
         ...draft.formValues,
+        classIds: parseClassSelectionFromRecord(draft.formValues, currentClassList),
         printTime: draft.formValues.printTime ? dayjs(draft.formValues.printTime) : dayjs(),
       });
       const sheets = computePreviewSheets(draft.formValues, isDraftSplit, null);
@@ -1152,6 +1160,7 @@ const PrintRecordPage: React.FC = () => {
         paperGoodsId: defaultGoodsId,
         printCount: 1,
         pageCount: 1,
+        classIds: [],
         splitAnswer: false,
         answerPageCount: 1,
         answerPrintCount: 2,
@@ -1185,6 +1194,7 @@ const PrintRecordPage: React.FC = () => {
     if (draft && draft.formValues) {
       form.setFieldsValue({
         ...draft.formValues,
+        classIds: parseClassSelectionFromRecord(draft.formValues, classList),
         splitAnswer: false,
         printTime: draft.formValues.printTime ? dayjs(draft.formValues.printTime) : dayjs(),
       });
@@ -1203,6 +1213,7 @@ const PrintRecordPage: React.FC = () => {
       const defaultGoodsId = record.paperGoodsId || findGoodsByPaperType(record.paperType || 'A4', paperGoodsList);
       form.setFieldsValue({
         ...record,
+        classIds: parseClassSelectionFromRecord(record, classList),
         splitAnswer: false,
         operator: record.operator || currentNickName || currentUserName || 'admin',
         paperGoodsId: defaultGoodsId,
@@ -1230,6 +1241,7 @@ const PrintRecordPage: React.FC = () => {
         const defaultGoodsId = currentEditRecord.paperGoodsId || findGoodsByPaperType(currentEditRecord.paperType || 'A4', paperGoodsList);
         form.setFieldsValue({
           ...currentEditRecord,
+          classIds: parseClassSelectionFromRecord(currentEditRecord, classList),
           splitAnswer: false,
           operator: currentEditRecord.operator || currentNickName || currentUserName || 'admin',
           paperGoodsId: defaultGoodsId,
@@ -1386,18 +1398,25 @@ const PrintRecordPage: React.FC = () => {
     setCurrentEditRecord(null);
     setSelectedGrade(task.grade || '');
     setModalTitle(`新增印刷登记（第 ${index + 1}/${totalTasks} 条）`);
-    const values:Record<string,unknown> = task.taskId && taskDraftsRef.current.get(task.taskId) || {
-      printName: task.printName, teacherId: task.teacherId, teacherName: task.teacherName,
-      grade: task.grade, classId: task.classId, className: task.className,
-      colorCategory: task.colorCategory || '黑白',
-      printPurpose: task.printPurpose || task.purpose || '',
-      printCount: task.printCount ?? undefined, ...computed,
-      paperGoodsId: task.paperGoodsId || findGoodsByPaperType(computed.paperType,paperGoodsList), remark: task.remark, attachment: task.attachment,
-      resultImg: task.resultImg, splitAnswer: false,
-      operator: currentNickName || currentUserName,
-      printTime: dayKey(task.timeSnippet) ? parseChatTime(task.timeSnippet, task.timeSnippet) : undefined,
-      status: '0',
-    };
+    const cachedTaskDraft = task.taskId ? taskDraftsRef.current.get(task.taskId) : undefined;
+    const values:Record<string,unknown> = cachedTaskDraft
+      ? {
+          ...cachedTaskDraft,
+          classIds: parseClassSelectionFromRecord(cachedTaskDraft as any, classList),
+        }
+      : {
+          printName: task.printName, teacherId: task.teacherId, teacherName: task.teacherName,
+          grade: task.grade, classId: task.classId, className: task.className,
+          classIds: parseClassSelectionFromRecord(task, classList),
+          colorCategory: task.colorCategory || '黑白',
+          printPurpose: task.printPurpose || task.purpose || '',
+          printCount: task.printCount ?? undefined, ...computed,
+          paperGoodsId: task.paperGoodsId || findGoodsByPaperType(computed.paperType,paperGoodsList), remark: task.remark, attachment: task.attachment,
+          resultImg: task.resultImg, splitAnswer: false,
+          operator: currentNickName || currentUserName,
+          printTime: dayKey(task.timeSnippet) ? parseChatTime(task.timeSnippet, task.timeSnippet) : undefined,
+          status: '0',
+        };
     if (!values.printSide) {
       values.printSide = (Number(values.pageCount) || 1) <= 1 ? '1' : '2';
     }
@@ -1554,21 +1573,21 @@ const PrintRecordPage: React.FC = () => {
         if (t) teacherName = t.teacherName;
       }
 
-      let className = values.className;
-      if (!className && values.classId) {
-        const c = classList.find((item) => String(item.classId) === String(values.classId));
-        if (c) className = c.className;
+      let fallbackGrade = values.grade || form.getFieldValue('grade') || selectedGrade || '';
+      if (!fallbackGrade && teacherId) {
+        const t = teacherList.find((item) => String(item.teacherId) === String(teacherId));
+        if (t && t.grade) fallbackGrade = t.grade;
       }
 
-      let grade = values.grade || form.getFieldValue('grade') || selectedGrade || '';
-      if (!grade && teacherId) {
-        const t = teacherList.find((item) => String(item.teacherId) === String(teacherId));
-        if (t && t.grade) grade = t.grade;
-      }
-      if (!grade && values.classId) {
-        const c = classList.find((item) => String(item.classId) === String(values.classId));
-        if (c && c.grade) grade = c.grade;
-      }
+      const { classIds: selectedClassIds, ...restFormValues } = values;
+      const resolvedClass = resolveClassPayload(
+        selectedClassIds ?? values.classId,
+        classList,
+        fallbackGrade
+      );
+      const classId = resolvedClass.classId;
+      const className = resolvedClass.className || values.className || '';
+      const grade = resolvedClass.grade || fallbackGrade || '';
 
       let paperGoodsId = values.paperGoodsId;
       if (!paperGoodsId && values.paperType) {
@@ -1693,7 +1712,7 @@ const PrintRecordPage: React.FC = () => {
           : '试卷答案合并文件拆分 - 参考答案部分';
 
         const examPayload = {
-          ...values,
+          ...restFormValues,
           grade,
           attachment: finalAttachment,
           printName: `[试卷] ${cleanName}`,
@@ -1706,6 +1725,7 @@ const PrintRecordPage: React.FC = () => {
           printTime: formattedPrintTime,
           teacherId,
           teacherName,
+          classId,
           className,
           paperGoodsId,
           sourceConversationId,
@@ -1715,7 +1735,7 @@ const PrintRecordPage: React.FC = () => {
         };
 
         const ansPayload = {
-          ...values,
+          ...restFormValues,
           grade,
           attachment: finalAttachment,
           printName: `[答案] ${cleanName}`,
@@ -1728,6 +1748,7 @@ const PrintRecordPage: React.FC = () => {
           printTime: formattedPrintTime,
           teacherId,
           teacherName,
+          classId,
           className,
           paperGoodsId,
           sourceConversationId,
@@ -1798,12 +1819,13 @@ const PrintRecordPage: React.FC = () => {
       );
 
       const payload = {
-        ...values,
+        ...restFormValues,
         grade,
         attachment: finalAttachment,
         printTime: formattedPrintTime,
         teacherId,
         teacherName,
+        classId,
         className,
         paperGoodsId,
         templatePaperCount,
@@ -2015,6 +2037,7 @@ const PrintRecordPage: React.FC = () => {
       grade: record.grade,
       classId: record.classId,
       className: record.className,
+      classIds: parseClassSelectionFromRecord(record, classList),
       operator: record.operator,
       printTime: record.printTime ? dayjs(record.printTime) : undefined,
       remark: record.remark,
@@ -2033,10 +2056,19 @@ const PrintRecordPage: React.FC = () => {
     if (!editTarget) return;
     try {
       const values = await editForm.validateFields();
+      const { classIds: selectedClassIds, ...restEditValues } = values;
+      const resolvedClass = resolveClassPayload(
+        selectedClassIds ?? values.classId,
+        classList,
+        values.grade || editTarget.grade || ''
+      );
       setEditSaving(true);
       await updateRecord({
         printId: editTarget.printId,
-        ...values,
+        ...restEditValues,
+        classId: resolvedClass.classId,
+        className: resolvedClass.className || values.className || '',
+        grade: resolvedClass.grade || values.grade || editTarget.grade || '',
         operator: values.operator || editTarget.operator,
       });
       message.success('修改成功，库存已同步更新');
@@ -2593,9 +2625,21 @@ const PrintRecordPage: React.FC = () => {
     {
       title: renderSortHeader('班级', 'className', '班级', 'class_name', 'ascend', 'center'),
       dataIndex: 'className',
-      width: 100,
+      width: 130,
       align: 'center',
-      render: (_, record) => record.className || '-',
+      ellipsis: true,
+      render: (_, record) => {
+        const name = record.className;
+        if (!name) return '-';
+        if (name === ALL_GRADE_CLASS_LABEL) {
+          return <Tag color="blue">{ALL_GRADE_CLASS_LABEL}</Tag>;
+        }
+        return (
+          <Tooltip title={name} placement="topLeft">
+            <span>{name}</span>
+          </Tooltip>
+        );
+      },
     },
     {
       title: '用途',
@@ -2744,6 +2788,35 @@ const PrintRecordPage: React.FC = () => {
   const filteredClassList = selectedGrade
     ? classList.filter((c) => !c.grade || c.grade === selectedGrade)
     : classList;
+
+  const modalClassSelectOptions = React.useMemo(() => {
+    const baseList = filteredClassList.length > 0 ? filteredClassList : classList;
+    const baseIds = new Set(baseList.map((c) => String(c.classId)));
+    const selectedArr: Array<number | string> = Array.isArray(watchedClassIds) ? watchedClassIds : [];
+    const extraSelected = classList.filter(
+      (c) =>
+        !baseIds.has(String(c.classId)) &&
+        selectedArr.some((v) => String(v) === String(c.classId))
+    );
+    return [
+      { label: ALL_GRADE_CLASS_LABEL, value: ALL_GRADE_CLASS_VALUE },
+      ...[...baseList, ...extraSelected].map((c) => ({
+        label: `${c.className}${c.grade ? ` (${c.grade})` : ''}`,
+        value: c.classId,
+      })),
+    ];
+  }, [filteredClassList, classList, watchedClassIds]);
+
+  const editClassSelectOptions = React.useMemo(
+    () => [
+      { label: ALL_GRADE_CLASS_LABEL, value: ALL_GRADE_CLASS_VALUE },
+      ...classList.map((c: any) => ({
+        label: `${c.className}（${c.grade || ''}）`,
+        value: c.classId,
+      })),
+    ],
+    [classList]
+  );
 
   const filteredExportConversations = React.useMemo(() => {
     if (!exportSession) return [];
@@ -3499,22 +3572,36 @@ const PrintRecordPage: React.FC = () => {
                     <Input />
                   </Form.Item>
                   <Form.Item
-                    name="classId"
+                    name="classIds"
                     label={<span style={{ fontWeight: 600 }}>关联班级</span>}
-                    rules={[{ required: true, message: '请选择关联班级' }]}
+                    rules={[{ required: true, type: 'array', min: 1, message: '请选择关联班级' }]}
+                    normalize={(value, prevValue) => normalizeClassSelection(value, prevValue)}
                     style={{ marginBottom: 6 }}
                   >
                     <Select
-                      placeholder="选择班级"
+                      mode="multiple"
+                      maxTagCount="responsive"
+                      placeholder="选择班级（可多选或选全年级）"
                       allowClear
                       showSearch
                       filterOption={(input, option) =>
                         ((option?.label ?? '') as string).toLowerCase().includes(input.toLowerCase())
                       }
-                      options={filteredClassList.map((c) => ({
-                        label: `${c.className}${c.grade ? ` (${c.grade})` : ''}`,
-                        value: c.classId,
-                      }))}
+                      onChange={() => {
+                        const normalized = form.getFieldValue('classIds') || [];
+                        const resolved = resolveClassPayload(
+                          normalized,
+                          classList,
+                          form.getFieldValue('grade') || selectedGrade || ''
+                        );
+                        form.setFieldsValue({
+                          classId: resolved.classId,
+                          className: resolved.className,
+                          ...(resolved.grade ? { grade: resolved.grade } : {}),
+                        });
+                        triggerSaveRecordDraft(form.getFieldsValue(true));
+                      }}
+                      options={modalClassSelectOptions}
                     />
                   </Form.Item>
                 </Col>
@@ -4564,20 +4651,33 @@ const PrintRecordPage: React.FC = () => {
           <Row gutter={10}>
             <Col span={6}>
               <Form.Item
-                name="classId"
+                name="classIds"
                 label="班级"
-                rules={[{ required: true, message: '请选择班级' }]}
+                rules={[{ required: true, type: 'array', min: 1, message: '请选择班级' }]}
+                normalize={(value, prevValue) => normalizeClassSelection(value, prevValue)}
                 style={{ marginBottom: 8 }}
               >
                 <Select
-                  placeholder="选择班级"
+                  mode="multiple"
+                  maxTagCount="responsive"
+                  placeholder="选择班级（可多选或选全年级）"
                   showSearch
-                  optionFilterProp="children"
+                  optionFilterProp="label"
                   allowClear
-                  options={classList.map((c: any) => ({
-                    label: `${c.className}（${c.grade || ''}）`,
-                    value: c.classId,
-                  }))}
+                  onChange={() => {
+                    const normalized = editForm.getFieldValue('classIds') || [];
+                    const resolved = resolveClassPayload(
+                      normalized,
+                      classList,
+                      editForm.getFieldValue('grade') || editTarget?.grade || ''
+                    );
+                    editForm.setFieldsValue({
+                      classId: resolved.classId,
+                      className: resolved.className,
+                      ...(resolved.grade ? { grade: resolved.grade } : {}),
+                    });
+                  }}
+                  options={editClassSelectOptions}
                 />
               </Form.Item>
             </Col>

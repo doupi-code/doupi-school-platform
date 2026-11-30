@@ -221,7 +221,9 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
                 {
                     eduPrintRecord.setGrade(teacher.getGrade());
                 }
-                if (eduPrintRecord.getClassId() == null && StringUtils.isNotEmpty(teacher.getClassIds()))
+                if (eduPrintRecord.getClassId() == null
+                        && StringUtils.isEmpty(eduPrintRecord.getClassName())
+                        && StringUtils.isNotEmpty(teacher.getClassIds()))
                 {
                     try
                     {
@@ -232,7 +234,7 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
                 }
             }
         }
-        if (eduPrintRecord.getClassId() != null && eduClassMapper != null)
+        if (eduPrintRecord.getClassId() != null && eduPrintRecord.getClassId() > 0 && eduClassMapper != null)
         {
             EduClass ec = eduClassMapper.selectEduClassByClassId(eduPrintRecord.getClassId());
             if (ec != null)
@@ -581,7 +583,7 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
         }
 
         eduPrintRecord.setUpdateTime(DateUtils.getNowDate());
-        if (eduPrintRecord.getClassId() != null && eduClassMapper != null && StringUtils.isEmpty(eduPrintRecord.getClassName()))
+        if (eduPrintRecord.getClassId() != null && eduPrintRecord.getClassId() > 0 && eduClassMapper != null && StringUtils.isEmpty(eduPrintRecord.getClassName()))
         {
             EduClass ec = eduClassMapper.selectEduClassByClassId(eduPrintRecord.getClassId());
             if (ec != null)

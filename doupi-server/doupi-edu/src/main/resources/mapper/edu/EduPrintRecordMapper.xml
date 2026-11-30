@@ -87,6 +87,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="teacherId != null "> and r.teacher_id = #{teacherId}</if>
             <if test="grade != null and grade != ''"> and r.grade = #{grade}</if>
             <if test="classId != null "> and r.class_id = #{classId}</if>
+            <if test="className != null and className != ''"> and IFNULL(NULLIF(r.class_name, ''), c.class_name) like concat('%', #{className}, '%')</if>
             <if test="operator != null  and operator != ''"> and r.operator like concat('%', #{operator}, '%')</if>
             <if test="params.beginTime != null and params.beginTime != ''"><!-- 开始时间检索 -->
                 and date_format(r.print_time,'%y%m%d') &gt;= date_format(#{params.beginTime},'%y%m%d')

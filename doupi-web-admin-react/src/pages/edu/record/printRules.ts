@@ -132,6 +132,157 @@ export function isLegacyExtraPaperRecord(record?: {
   return t === 0 && p === 0;
 }
 
+/** 关联班级下拉中的特殊选项：全年级 */
+export const ALL_GRADE_CLASS_VALUE = '__ALL_GRADE__';
+export const ALL_GRADE_CLASS_LABEL = '全年级';
+
+export type ClassSelectionValue = number | string;
+
+export interface ClassOptionLike {
+  classId: number | string;
+  className: string;
+  grade?: string;
+}
+
+/**
+ * 规范化关联班级多选值：
+ * - 新勾选「全年级」时，自动互斥清空零散班级，仅保留「全年级」；
+ * - 原本为「全年级」又勾选具体班级时，自动移除「全年级」，仅保留具体班级。
+ */
+export function normalizeClassSelection(
+  nextValues: ClassSelectionValue[] | ClassSelectionValue | null | undefined,
+  prevValues?: ClassSelectionValue[] | null
+): ClassSelectionValue[] {
+  const next = Array.isArray(nextValues)
+    ? nextValues.filter((v) => v !== null && v !== undefined && v !== '')
+    : nextValues !== null && nextValues !== undefined && nextValues !== ''
+      ? [nextValues]
+      : [];
+  const prev = Array.isArray(prevValues) ? prevValues : [];
+  const hadAll = prev.includes(ALL_GRADE_CLASS_VALUE);
+  const hasAll = next.includes(ALL_GRADE_CLASS_VALUE);
+
+  if (hasAll && !hadAll) {
+    return [ALL_GRADE_CLASS_VALUE];
+  }
+  if (hasAll && hadAll && next.length > 1) {
+    return next.filter((v) => v !== ALL_GRADE_CLASS_VALUE);
+  }
+  return next;
+}
+
+/**
+ * 从已有登记记录、微信识别任务或历史草稿还原多选班级数组（兼容旧单选 classId）
+ */
+export function parseClassSelectionFromRecord(
+  record: {
+    classIds?: ClassSelectionValue[] | null;
+    classId?: number | string | null;
+    className?: string | null;
+  } | null | undefined,
+  classList: ClassOptionLike[] = []
+): ClassSelectionValue[] {
+  if (!record) return [];
+
+  if (Array.isArray(record.classIds) && record.classIds.length > 0) {
+    return normalizeClassSelection(record.classIds, []);
+  }
+
+  const rawName = (record.className || '').trim();
+  if (rawName === ALL_GRADE_CLASS_LABEL || rawName.endsWith(ALL_GRADE_CLASS_LABEL)) {
+    return [ALL_GRADE_CLASS_VALUE];
+  }
+
+  if (rawName) {
+    const tokens = rawName
+      .split(/[、,，/]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (tokens.length > 1) {
+      const matchedIds: ClassSelectionValue[] = [];
+      for (const token of tokens) {
+        const found = classList.find((c) => c.className?.trim() === token);
+        if (found && !matchedIds.some((id) => String(id) === String(found.classId))) {
+          matchedIds.push(found.classId);
+        }
+      }
+      if (matchedIds.length > 0) {
+        return matchedIds;
+      }
+    }
+  }
+
+  if (record.classId !== null && record.classId !== undefined && record.classId !== '' && Number(record.classId) > 0) {
+    const matched = classList.find((c) => String(c.classId) === String(record.classId));
+    return [matched ? matched.classId : record.classId];
+  }
+
+  if (rawName) {
+    const found = classList.find((c) => c.className?.trim() === rawName);
+    if (found) return [found.classId];
+  }
+
+  return [];
+}
+
+/**
+ * 将表单中的多选班级值转换为后端提交载荷：
+ * - 全年级：classId = 0, className = '全年级'
+ * - 单班：classId = 该班ID, className = 班名
+ * - 多班：classId = 0, className = '高三(1)班、高三(2)班'
+ */
+export function resolveClassPayload(
+  selectedValues: ClassSelectionValue[] | ClassSelectionValue | null | undefined,
+  classList: ClassOptionLike[] = [],
+  fallbackGrade = ''
+): { classId: number | null; className: string; grade: string } {
+  const normalized = normalizeClassSelection(selectedValues, []);
+  if (normalized.length === 0) {
+    return { classId: null, className: '', grade: fallbackGrade || '' };
+  }
+
+  if (normalized.includes(ALL_GRADE_CLASS_VALUE)) {
+    return {
+      classId: 0,
+      className: ALL_GRADE_CLASS_LABEL,
+      grade: fallbackGrade || '',
+    };
+  }
+
+  const matched: ClassOptionLike[] = [];
+  for (const val of normalized) {
+    const found = classList.find((c) => String(c.classId) === String(val));
+    if (found && !matched.some((item) => String(item.classId) === String(found.classId))) {
+      matched.push(found);
+    }
+  }
+
+  if (matched.length === 1) {
+    const single = matched[0];
+    return {
+      classId: Number(single.classId),
+      className: single.className,
+      grade: fallbackGrade || single.grade || '',
+    };
+  }
+
+  if (matched.length > 1) {
+    const inferredGrade = matched.find((c) => c.grade)?.grade || '';
+    return {
+      classId: 0,
+      className: matched.map((c) => c.className).join('、'),
+      grade: fallbackGrade || inferredGrade || '',
+    };
+  }
+
+  const firstNumeric = Number(normalized[0]);
+  return {
+    classId: Number.isFinite(firstNumeric) && firstNumeric > 0 ? firstNumeric : 0,
+    className: '',
+    grade: fallbackGrade || '',
+  };
+}
+
 /** 格式化模板与预览额外用纸只读展示文案 */
 export function formatExtraPaperLabel(
   record?: { templatePaperCount?: number | null; previewPaperCount?: number | null } | null,
