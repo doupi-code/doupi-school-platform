@@ -115,6 +115,20 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
         // 保存时校验重复来源（防止两个页面并发或先后保存同一条聊天消息候选，绕过“选择重印”确认并重复扣库存）
         assertSourceNotDuplicate(eduPrintRecord, currentBatchPrintIds);
 
+        // 校验申请教师与申请学生至少填写一项（学生直接填写姓名，无需建档）
+        if (eduPrintRecord.getTeacherId() != null && eduPrintRecord.getTeacherId() <= 0)
+        {
+            eduPrintRecord.setTeacherId(null);
+        }
+        String normalizedStudentName = normalizeStudentName(eduPrintRecord.getStudentName());
+        boolean hasTeacher = hasValidTeacherId(eduPrintRecord.getTeacherId());
+        boolean hasStudent = StringUtils.isNotEmpty(normalizedStudentName);
+        if (!hasTeacher && !hasStudent)
+        {
+            throw new ServiceException("申请教师和申请学生请至少填写一项！");
+        }
+        eduPrintRecord.setStudentName(normalizedStudentName != null ? normalizedStudentName : "");
+
         if (StringUtils.isEmpty(eduPrintRecord.getColorCategory()))
         {
             eduPrintRecord.setColorCategory("黑白");
@@ -210,14 +224,14 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
                     + " 张，本次印刷总耗纸需求为 " + totalSheets + " 张（" + eduPrintRecord.getPrintCount() + "份 × 每份" + pageCount + "页[" + sideDesc + "，耗纸" + sheetsPerCopy + "张/份] = " + formalSheets + "张 + 模板" + templatePaperCount + "张 + 预览" + previewPaperCount + "张）！");
         }
 
-        // 获取申请教师姓名并优先从教师档案补全年级与班级
-        String receiver = "文印登记";
+        // 获取申请教师姓名并优先从教师档案补全年级与班级；若仅填写申请学生则以学生姓名作为领用人
+        String teacherDisplayName = StringUtils.isNotEmpty(eduPrintRecord.getTeacherName()) ? eduPrintRecord.getTeacherName().trim() : "";
         if (eduPrintRecord.getTeacherId() != null && eduTeacherMapper != null)
         {
             EduTeacher teacher = eduTeacherMapper.selectEduTeacherByTeacherId(eduPrintRecord.getTeacherId());
             if (teacher != null)
             {
-                receiver = teacher.getTeacherName();
+                teacherDisplayName = teacher.getTeacherName();
                 if (StringUtils.isEmpty(eduPrintRecord.getGrade()) && StringUtils.isNotEmpty(teacher.getGrade()))
                 {
                     eduPrintRecord.setGrade(teacher.getGrade());
@@ -235,6 +249,7 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
                 }
             }
         }
+        String receiver = resolveApplicantReceiver(teacherDisplayName, normalizedStudentName);
         if (eduPrintRecord.getClassId() != null && eduPrintRecord.getClassId() > 0 && eduClassMapper != null)
         {
             EduClass ec = eduClassMapper.selectEduClassByClassId(eduPrintRecord.getClassId());
@@ -490,8 +505,34 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
             eduPrintRecord.setColorCategory(old.getColorCategory());
         }
 
+        if (eduPrintRecord.getStudentName() != null)
+        {
+            eduPrintRecord.setStudentName(normalizeStudentName(eduPrintRecord.getStudentName()));
+        }
+        if (eduPrintRecord.getTeacherId() != null && eduPrintRecord.getTeacherId() <= 0)
+        {
+            eduPrintRecord.setTeacherId(null);
+            eduPrintRecord.setClearTeacher(Boolean.TRUE);
+        }
+
         // 只有待印刷状态下的编辑才允许修改库存相关字段；完成印刷(status='1')或已作废(status='2')不再次扣纸或碰库存
         boolean isCompletingOrCancelling = "1".equals(eduPrintRecord.getStatus()) || "2".equals(eduPrintRecord.getStatus());
+
+        Long effectiveTeacherId = Boolean.TRUE.equals(eduPrintRecord.getClearTeacher())
+                ? null
+                : (eduPrintRecord.getTeacherId() != null ? eduPrintRecord.getTeacherId() : old.getTeacherId());
+        String effectiveStudentName = eduPrintRecord.getStudentName() != null
+                ? eduPrintRecord.getStudentName()
+                : (old.getStudentName() != null ? old.getStudentName().trim() : "");
+        boolean applicantModified = eduPrintRecord.getTeacherId() != null
+                || Boolean.TRUE.equals(eduPrintRecord.getClearTeacher())
+                || eduPrintRecord.getStudentName() != null;
+        if (!isCompletingOrCancelling && applicantModified
+                && !hasValidTeacherId(effectiveTeacherId) && StringUtils.isEmpty(effectiveStudentName))
+        {
+            throw new ServiceException("申请教师和申请学生请至少填写一项！");
+        }
+
         boolean stockNeedsSync = "0".equals(old.getStatus()) && !isCompletingOrCancelling && old.getOutId() != null;
 
         if (stockNeedsSync)
@@ -550,7 +591,27 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
                 }
 
                 // 3. 创建新出库单扣减库存
-                String receiver = StringUtils.isNotEmpty(old.getTeacherName()) ? old.getTeacherName() : "文印登记";
+                String effectiveTeacherName = "";
+                if (hasValidTeacherId(effectiveTeacherId))
+                {
+                    if (java.util.Objects.equals(effectiveTeacherId, old.getTeacherId()) && StringUtils.isNotEmpty(old.getTeacherName()))
+                    {
+                        effectiveTeacherName = old.getTeacherName();
+                    }
+                    else if (eduTeacherMapper != null)
+                    {
+                        EduTeacher t = eduTeacherMapper.selectEduTeacherByTeacherId(effectiveTeacherId);
+                        if (t != null && StringUtils.isNotEmpty(t.getTeacherName()))
+                        {
+                            effectiveTeacherName = t.getTeacherName();
+                        }
+                    }
+                    if (StringUtils.isEmpty(effectiveTeacherName) && StringUtils.isNotEmpty(eduPrintRecord.getTeacherName()))
+                    {
+                        effectiveTeacherName = eduPrintRecord.getTeacherName().trim();
+                    }
+                }
+                String receiver = resolveApplicantReceiver(effectiveTeacherName, effectiveStudentName);
                 String op = StringUtils.isNotEmpty(eduPrintRecord.getOperator()) ? eduPrintRecord.getOperator() : old.getOperator();
 
                 StockOut stockOut = new StockOut();
@@ -763,7 +824,7 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
         }
 
         // 创建错误出库单
-        String receiver = StringUtils.isNotEmpty(old.getTeacherName()) ? old.getTeacherName() : "文印登记";
+        String receiver = resolveApplicantReceiver(old.getTeacherName(), old.getStudentName());
         String op = StringUtils.isNotEmpty(eduPrintRecord.getOperator()) ? eduPrintRecord.getOperator() : old.getOperator();
         String errorRemark = StringUtils.isNotEmpty(eduPrintRecord.getErrorRemark()) ? eduPrintRecord.getErrorRemark() : "";
 
@@ -969,5 +1030,39 @@ public class EduPrintRecordServiceImpl implements IEduPrintRecordService
         }
         // 非 URL 的相对路径（如 files/file_...）不可对外访问，禁止写入附件字段
         return "";
+    }
+
+    private static boolean hasValidTeacherId(Long teacherId)
+    {
+        return teacherId != null && teacherId > 0L;
+    }
+
+    private static String normalizeStudentName(String rawStudentName)
+    {
+        if (rawStudentName == null)
+        {
+            return null;
+        }
+        String trimmed = rawStudentName.trim();
+        if (trimmed.length() > 100)
+        {
+            throw new ServiceException("申请学生姓名不能超过100个字符！");
+        }
+        return trimmed;
+    }
+
+    private static String resolveApplicantReceiver(String teacherName, String studentName)
+    {
+        if (StringUtils.isNotEmpty(teacherName) && StringUtils.isNotEmpty(teacherName.trim()))
+        {
+            String t = teacherName.trim();
+            return t.length() > 50 ? t.substring(0, 50) : t;
+        }
+        if (StringUtils.isNotEmpty(studentName) && StringUtils.isNotEmpty(studentName.trim()))
+        {
+            String label = "学生：" + studentName.trim();
+            return label.length() > 50 ? label.substring(0, 50) : label;
+        }
+        return "文印登记";
     }
 }

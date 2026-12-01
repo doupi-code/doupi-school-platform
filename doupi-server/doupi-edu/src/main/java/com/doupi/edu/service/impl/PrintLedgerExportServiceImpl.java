@@ -275,8 +275,8 @@ public class PrintLedgerExportServiceImpl implements IPrintLedgerExportService
                 writeTextCell(row, 0, "", styles.textCenterStyle);
             }
 
-            // 1: 教师姓名
-            writeTextCell(row, 1, resolveTeacherDisplayName(r), styles.textStyle);
+            // 1: 教师/申请人姓名
+            writeTextCell(row, 1, resolveDetailApplicantName(r), styles.textStyle);
             // 2: 年级
             writeTextCell(row, 2, StringUtils.isNotEmpty(r.getGrade()) ? r.getGrade() : DEFAULT_MISSING_NAME, styles.textCenterStyle);
             // 3: 班级
@@ -378,6 +378,10 @@ public class PrintLedgerExportServiceImpl implements IPrintLedgerExportService
         {
             return "NAME_" + r.getTeacherName().trim();
         }
+        if (StringUtils.isNotEmpty(r.getStudentName()))
+        {
+            return "STU_" + r.getStudentName().trim();
+        }
         return "UNKNOWN";
     }
 
@@ -386,6 +390,29 @@ public class PrintLedgerExportServiceImpl implements IPrintLedgerExportService
         if (StringUtils.isNotEmpty(r.getTeacherName()))
         {
             return r.getTeacherName().trim();
+        }
+        if (StringUtils.isNotEmpty(r.getStudentName()))
+        {
+            return "学生：" + r.getStudentName().trim();
+        }
+        return DEFAULT_MISSING_NAME;
+    }
+
+    private static String resolveDetailApplicantName(EduPrintRecord r)
+    {
+        String teacher = StringUtils.isNotEmpty(r.getTeacherName()) ? r.getTeacherName().trim() : "";
+        String student = StringUtils.isNotEmpty(r.getStudentName()) ? r.getStudentName().trim() : "";
+        if (!teacher.isEmpty() && !student.isEmpty())
+        {
+            return teacher + " / 学生：" + student;
+        }
+        if (!teacher.isEmpty())
+        {
+            return teacher;
+        }
+        if (!student.isEmpty())
+        {
+            return "学生：" + student;
         }
         return DEFAULT_MISSING_NAME;
     }

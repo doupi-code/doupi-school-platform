@@ -701,15 +701,20 @@ const PrintLedgerReportPage: React.FC = () => {
       },
     },
     {
-      title: renderSortHeader('申请教师', 'teacherName', '申请教师', 'teacher_name', 'ascend', 'left'),
+      title: renderSortHeader('申请人', 'teacherName', '申请人', 'teacher_name', 'ascend', 'left'),
       dataIndex: 'teacherName',
-      width: 110,
-      render: (_, r) => (
-        <Space size={4}>
-          <UserOutlined style={{ color: '#1677FF' }} />
-          <span>{r.teacherName || '系统经办'}</span>
-        </Space>
-      ),
+      width: 130,
+      render: (_, r) => {
+        const display = r.teacherName && r.studentName
+          ? `${r.teacherName} / 学生：${r.studentName}`
+          : r.teacherName || (r.studentName ? `学生：${r.studentName}` : '系统经办');
+        return (
+          <Space size={4}>
+            <UserOutlined style={{ color: '#1677FF' }} />
+            <span>{display}</span>
+          </Space>
+        );
+      },
     },
     {
       title: renderSortHeader('纸张规格', 'paperType', '纸张规格', 'r.paper_type', 'ascend', 'left'),

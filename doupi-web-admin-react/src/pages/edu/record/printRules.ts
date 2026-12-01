@@ -443,6 +443,31 @@ export function isUploadedAttachmentUrl(value: unknown): value is string {
   return /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/profile/');
 }
 
+/** 判断是否为有效的已选申请教师 ID（排除空值及未建档临时占位 ID -999） */
+export function hasValidTeacherId(teacherId: unknown): boolean {
+  if (teacherId === undefined || teacherId === null || teacherId === '') return false;
+  const num = Number(teacherId);
+  return Number.isFinite(num) && num > 0;
+}
+
+/** 校验申请教师与申请学生是否至少填写了一项（申请学生直接输入姓名，无需建档） */
+export function hasValidApplicant(teacherId: unknown, studentName: unknown): boolean {
+  if (hasValidTeacherId(teacherId)) return true;
+  return typeof studentName === 'string' && studentName.trim().length > 0;
+}
+
+/** 格式化文印申请人展示文案（兼容仅教师、仅学生、教师+学生三种情况） */
+export function formatApplicantDisplay(
+  record?: { teacherName?: string | null; studentName?: string | null } | null
+): string {
+  const teacher = (record?.teacherName || '').trim();
+  const student = (record?.studentName || '').trim();
+  if (teacher && student) return `${teacher} / 学生：${student}`;
+  if (teacher) return teacher;
+  if (student) return `学生：${student}`;
+  return '-';
+}
+
 /** 格式化模板与预览额外用纸只读展示文案 */
 export function formatExtraPaperLabel(
   record?: { templatePaperCount?: number | null; previewPaperCount?: number | null } | null,

@@ -18,6 +18,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="previewPaperCount"    column="preview_paper_count"    />
         <result property="totalPages"    column="total_pages"    />
         <result property="teacherId"    column="teacher_id"    />
+        <result property="studentName"  column="student_name"  />
         <result property="grade"        column="grade"         />
         <result property="classId"      column="class_id"      />
         <result property="className"    column="class_name"    />
@@ -58,7 +59,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <sql id="selectEduPrintRecordVo">
-        select r.print_id, r.print_name, r.paper_goods_id, r.paper_type, r.print_count, r.page_count, r.print_side, r.color_category, r.print_purpose, r.template_paper_count, r.preview_paper_count, r.total_pages, r.teacher_id, COALESCE(NULLIF(r.grade, ''), u.grade, t.grade, c.grade) as grade, r.class_id, IFNULL(NULLIF(r.class_name, ''), c.class_name) as class_name, r.operator, r.print_time, r.remark, r.status, r.out_id, r.attachment, r.result_img, r.create_by, r.create_time, r.update_by, r.update_time, r.del_flag,
+        select r.print_id, r.print_name, r.paper_goods_id, r.paper_type, r.print_count, r.page_count, r.print_side, r.color_category, r.print_purpose, r.template_paper_count, r.preview_paper_count, r.total_pages, r.teacher_id, r.student_name, COALESCE(NULLIF(r.grade, ''), u.grade, t.grade, c.grade) as grade, r.class_id, IFNULL(NULLIF(r.class_name, ''), c.class_name) as class_name, r.operator, r.print_time, r.remark, r.status, r.out_id, r.attachment, r.result_img, r.create_by, r.create_time, r.update_by, r.update_time, r.del_flag,
                coalesce(u.nick_name, t.teacher_name) as teacher_name,
                g.goods_name as paper_goods_name,
                o.out_no as out_no,
@@ -85,6 +86,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="colorCategory != null  and colorCategory != ''"> and (r.color_category = #{colorCategory} or (r.color_category = '黑白' and #{colorCategory} = '1') or (r.color_category = '彩色' and #{colorCategory} = '2'))</if>
             <if test="printPurpose != null  and printPurpose != ''"> and r.print_purpose like concat('%', #{printPurpose}, '%')</if>
             <if test="teacherId != null "> and r.teacher_id = #{teacherId}</if>
+            <if test="studentName != null and studentName != ''"> and r.student_name like concat('%', #{studentName}, '%')</if>
             <if test="grade != null and grade != ''">
                 <choose>
                     <when test="grade == '全校通用'"> and (r.grade is null or r.grade = '' or r.grade = '全校通用')</when>
@@ -137,6 +139,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="previewPaperCount != null">preview_paper_count,</if>
             <if test="totalPages != null">total_pages,</if>
             <if test="teacherId != null">teacher_id,</if>
+            <if test="studentName != null">student_name,</if>
             <if test="grade != null and grade != ''">grade,</if>
             <if test="classId != null">class_id,</if>
             <if test="className != null and className != ''">class_name,</if>
@@ -171,6 +174,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="previewPaperCount != null">#{previewPaperCount},</if>
             <if test="totalPages != null">#{totalPages},</if>
             <if test="teacherId != null">#{teacherId},</if>
+            <if test="studentName != null">#{studentName},</if>
             <if test="grade != null and grade != ''">#{grade},</if>
             <if test="classId != null">#{classId},</if>
             <if test="className != null and className != ''">#{className},</if>
@@ -208,7 +212,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="templatePaperCount != null">template_paper_count = #{templatePaperCount},</if>
             <if test="previewPaperCount != null">preview_paper_count = #{previewPaperCount},</if>
             <if test="totalPages != null">total_pages = #{totalPages},</if>
-            <if test="teacherId != null">teacher_id = #{teacherId},</if>
+            <choose>
+                <when test="teacherId != null">teacher_id = #{teacherId},</when>
+                <when test="clearTeacher != null and clearTeacher">teacher_id = null,</when>
+            </choose>
+            <if test="studentName != null">student_name = #{studentName},</if>
             <if test="grade != null">grade = #{grade},</if>
             <if test="classId != null">class_id = #{classId},</if>
             <if test="className != null">class_name = #{className},</if>
@@ -276,6 +284,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 </choose>
             </if>
             <if test="teacherId != null"> and teacher_id = #{teacherId}</if>
+            <if test="studentName != null and studentName != ''"> and student_name like concat('%', #{studentName}, '%')</if>
             <if test="params.beginTime != null and params.beginTime != ''">
                 and date_format(print_time,'%y%m%d') &gt;= date_format(#{params.beginTime},'%y%m%d')
             </if>
@@ -305,6 +314,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 </choose>
             </if>
             <if test="teacherId != null"> and teacher_id = #{teacherId}</if>
+            <if test="studentName != null and studentName != ''"> and student_name like concat('%', #{studentName}, '%')</if>
             <if test="params.beginTime != null and params.beginTime != ''">
                 and date_format(print_time,'%y%m%d') &gt;= date_format(#{params.beginTime},'%y%m%d')
             </if>
@@ -337,6 +347,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 </choose>
             </if>
             <if test="teacherId != null"> and teacher_id = #{teacherId}</if>
+            <if test="studentName != null and studentName != ''"> and student_name like concat('%', #{studentName}, '%')</if>
             <if test="params.beginTime != null and params.beginTime != ''">
                 and date_format(print_time,'%y%m%d') &gt;= date_format(#{params.beginTime},'%y%m%d')
             </if>
@@ -350,8 +361,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectTeacherPrintStats" parameterType="EduPrintRecord" resultType="java.util.Map">
         select
-            coalesce(u.nick_name, t.teacher_name, '未知教师') as teacherName,
-            coalesce(u.subject, t.subject, '学科通用') as subject,
+            coalesce(u.nick_name, t.teacher_name, if(r.student_name is not null and r.student_name != '', concat('学生：', r.student_name), '未知教师')) as teacherName,
+            coalesce(u.subject, t.subject, if(r.student_name is not null and r.student_name != '', '学生申请', '学科通用')) as subject,
             count(1) as jobCount,
             coalesce(sum(r.total_pages), 0) as totalPages,
             coalesce(sum(r.print_count), 0) as totalPrintCount,
@@ -372,6 +383,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             </if>
             <if test="paperType != null and paperType != ''"> and r.paper_type = #{paperType}</if>
             <if test="teacherId != null"> and r.teacher_id = #{teacherId}</if>
+            <if test="studentName != null and studentName != ''"> and r.student_name like concat('%', #{studentName}, '%')</if>
             <if test="params.beginTime != null and params.beginTime != ''">
                 and date_format(r.print_time,'%y%m%d') &gt;= date_format(#{params.beginTime},'%y%m%d')
             </if>
@@ -379,7 +391,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 and date_format(r.print_time,'%y%m%d') &lt;= date_format(#{params.endTime},'%y%m%d')
             </if>
         </where>
-        group by r.teacher_id, coalesce(u.nick_name, t.teacher_name, '未知教师'), coalesce(u.subject, t.subject, '学科通用')
+        group by r.teacher_id, coalesce(u.nick_name, t.teacher_name, if(r.student_name is not null and r.student_name != '', concat('学生：', r.student_name), '未知教师')), coalesce(u.subject, t.subject, if(r.student_name is not null and r.student_name != '', '学生申请', '学科通用'))
         order by totalPages desc
         limit 100
     </select>

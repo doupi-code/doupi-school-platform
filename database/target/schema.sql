@@ -1236,6 +1236,7 @@ CREATE TABLE `edu_print_record` (
   `preview_paper_count` BIGINT DEFAULT '0' COMMENT '印刷预览用纸张数(新规则固定1张，历史记录为0表示旧规则未计入)',
   `total_pages` BIGINT DEFAULT NULL COMMENT '消耗总张数(份数*页数)',
   `teacher_id` BIGINT DEFAULT NULL COMMENT '申请教师ID，关联edu_teacher',
+  `student_name` VARCHAR(100) COLLATE utf8mb4_unicode_ci DEFAULT '' COMMENT '申请学生姓名（直接填写，与申请教师至少填一项）',
   `grade` VARCHAR(20) COLLATE utf8mb4_unicode_ci DEFAULT '' COMMENT '年级',
   `class_id` BIGINT DEFAULT NULL COMMENT '班级ID',
   `class_name` VARCHAR(50) COLLATE utf8mb4_unicode_ci DEFAULT '' COMMENT '班级名称',

@@ -1312,7 +1312,8 @@ const StockOutPage: React.FC = () => {
                   </span>
                 </Descriptions.Item>
                 <Descriptions.Item label="申请教师">{printDetailData.teacherName || '-'}</Descriptions.Item>
-                <Descriptions.Item label="年级/班级">
+                <Descriptions.Item label="申请学生">{printDetailData.studentName || '-'}</Descriptions.Item>
+                <Descriptions.Item label="年级/班级" span={2}>
                   {printDetailData.grade || ''} {printDetailData.className || '-'}
                 </Descriptions.Item>
                 <Descriptions.Item label="文印经办人">{printDetailData.operator || '-'}</Descriptions.Item>

@@ -904,7 +904,7 @@ const ScreenPage: React.FC = () => {
                       {(edu.recentList || []).map((item: any, idx: number) => (
                         <tr key={idx} style={{ borderBottom: '1px solid rgba(24, 144, 255, 0.1)' }}>
                           <td style={{ padding: '8px 12px', fontWeight: 'bold', color: '#fff' }}>{item.printName}</td>
-                          <td style={{ padding: '8px 12px' }}>{item.teacherName}</td>
+                          <td style={{ padding: '8px 12px' }}>{item.teacherName || (item.studentName ? `学生：${item.studentName}` : '-')}</td>
                           <td style={{ padding: '8px 12px' }}>{item.grade} {item.className}</td>
                           <td style={{ padding: '8px 12px' }}>{item.subject}</td>
                           <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>{item.printCount} 份</td>

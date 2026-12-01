@@ -187,6 +187,16 @@ public class EduPrintExtraPaperAndWechatImportTest
                             if (patch.getOutId() != null) target.setOutId(patch.getOutId());
                             if (patch.getStatus() != null) target.setStatus(patch.getStatus());
                             if (patch.getResultImg() != null) target.setResultImg(patch.getResultImg());
+                            if (patch.getTeacherId() != null) target.setTeacherId(patch.getTeacherId());
+                            else if (Boolean.TRUE.equals(patch.getClearTeacher()))
+                            {
+                                target.setTeacherId(null);
+                                target.setTeacherName(null);
+                            }
+                            if (patch.getStudentName() != null) target.setStudentName(patch.getStudentName());
+                            if (patch.getErrorCount() != null) target.setErrorCount(patch.getErrorCount());
+                            if (patch.getErrorRemark() != null) target.setErrorRemark(patch.getErrorRemark());
+                            if (patch.getErrorOutId() != null) target.setErrorOutId(patch.getErrorOutId());
                             return 1;
                         }
                         if ("deleteEduPrintRecordByPrintId".equals(name))
@@ -230,7 +240,16 @@ public class EduPrintExtraPaperAndWechatImportTest
             EduTeacherMapper teacherMapper = (EduTeacherMapper) Proxy.newProxyInstance(
                     EduTeacherMapper.class.getClassLoader(),
                     new Class<?>[]{EduTeacherMapper.class},
-                    (proxy, method, args) -> null
+                    (proxy, method, args) -> {
+                        if ("selectEduTeacherByTeacherId".equals(method.getName()) && args != null && args.length > 0 && Long.valueOf(1L).equals(args[0]))
+                        {
+                            com.doupi.edu.domain.EduTeacher t = new com.doupi.edu.domain.EduTeacher();
+                            t.setTeacherId(1L);
+                            t.setTeacherName("测试教师");
+                            return t;
+                        }
+                        return null;
+                    }
             );
 
             setField(service, "stockGoodsMapper", goodsMapper);
@@ -252,6 +271,7 @@ public class EduPrintExtraPaperAndWechatImportTest
             dst.setPrintName(src.getPrintName());
             dst.setTeacherId(src.getTeacherId());
             dst.setTeacherName(src.getTeacherName());
+            dst.setStudentName(src.getStudentName());
             dst.setPaperGoodsId(src.getPaperGoodsId());
             dst.setPaperType(src.getPaperType());
             dst.setPrintCount(src.getPrintCount());
@@ -263,6 +283,9 @@ public class EduPrintExtraPaperAndWechatImportTest
             dst.setPreviewPaperCount(src.getPreviewPaperCount());
             dst.setTotalPages(src.getTotalPages());
             dst.setOutId(src.getOutId());
+            dst.setErrorCount(src.getErrorCount());
+            dst.setErrorRemark(src.getErrorRemark());
+            dst.setErrorOutId(src.getErrorOutId());
             dst.setStatus(src.getStatus());
             dst.setDelFlag(src.getDelFlag() != null ? src.getDelFlag() : "0");
             dst.setPrintTime(src.getPrintTime() != null ? src.getPrintTime() : new Date());
@@ -287,6 +310,7 @@ public class EduPrintExtraPaperAndWechatImportTest
 
         EduPrintRecord singleRec = new EduPrintRecord();
         singleRec.setPrintName("高三物理周测单面");
+        singleRec.setTeacherId(1L);
         singleRec.setPaperGoodsId(8L);
         singleRec.setPaperType("8K");
         singleRec.setPrintCount(40L);
@@ -307,6 +331,7 @@ public class EduPrintExtraPaperAndWechatImportTest
 
         EduPrintRecord doubleRec = new EduPrintRecord();
         doubleRec.setPrintName("高三物理周测双面");
+        doubleRec.setTeacherId(1L);
         doubleRec.setPaperGoodsId(8L);
         doubleRec.setPaperType("8K");
         doubleRec.setPrintCount(40L);
@@ -327,6 +352,7 @@ public class EduPrintExtraPaperAndWechatImportTest
         InMemoryPrintTestHarness insufficientHarness = new InMemoryPrintTestHarness(120L);
         EduPrintRecord rec = new EduPrintRecord();
         rec.setPrintName("临界库存测试卷");
+        rec.setTeacherId(1L);
         rec.setPaperGoodsId(8L);
         rec.setPaperType("8K");
         rec.setPrintCount(40L);
@@ -357,6 +383,7 @@ public class EduPrintExtraPaperAndWechatImportTest
 
         EduPrintRecord exam = new EduPrintRecord();
         exam.setPrintName("[试卷] 高三数学周测");
+        exam.setTeacherId(1L);
         exam.setPaperGoodsId(8L);
         exam.setPaperType("8K");
         exam.setPrintCount(40L);
@@ -365,6 +392,7 @@ public class EduPrintExtraPaperAndWechatImportTest
 
         EduPrintRecord answer = new EduPrintRecord();
         answer.setPrintName("[答案] 高三数学周测");
+        answer.setTeacherId(1L);
         answer.setPaperGoodsId(8L);
         answer.setPaperType("8K");
         answer.setPrintCount(2L);
@@ -391,6 +419,7 @@ public class EduPrintExtraPaperAndWechatImportTest
         // 1. 新登记（含额外用纸 1+1）：40份×3页单面 = 122张
         EduPrintRecord newRec = new EduPrintRecord();
         newRec.setPrintName("新规则登记");
+        newRec.setTeacherId(1L);
         newRec.setPaperGoodsId(8L);
         newRec.setPaperType("8K");
         newRec.setPrintCount(40L);
@@ -702,6 +731,7 @@ public class EduPrintExtraPaperAndWechatImportTest
         // 保存第1天候选为正式登记
         EduPrintRecord savedDay1 = new EduPrintRecord();
         savedDay1.setPrintName(taskDay1FirstImport.getPrintName());
+        savedDay1.setTeacherId(1L);
         savedDay1.setPaperGoodsId(8L);
         savedDay1.setPaperType("8K");
         savedDay1.setPrintCount(40L);
@@ -751,6 +781,7 @@ public class EduPrintExtraPaperAndWechatImportTest
         // 再次直接保存（未确认重新登记）应抛异常且不扣库存
         EduPrintRecord dupAttempt = new EduPrintRecord();
         dupAttempt.setPrintName("并发测试高三英语阅读");
+        dupAttempt.setTeacherId(1L);
         dupAttempt.setPaperGoodsId(8L);
         dupAttempt.setPaperType("8K");
         dupAttempt.setPrintCount(30L);
@@ -765,6 +796,7 @@ public class EduPrintExtraPaperAndWechatImportTest
         // 用户明确选择“重新登记”（reprintConfirmed = true）时允许再次保存并扣库存
         EduPrintRecord reprintAttempt = new EduPrintRecord();
         reprintAttempt.setPrintName("并发测试高三英语阅读");
+        reprintAttempt.setTeacherId(1L);
         reprintAttempt.setPaperGoodsId(8L);
         reprintAttempt.setPaperType("8K");
         reprintAttempt.setPrintCount(30L);
@@ -1063,6 +1095,7 @@ public class EduPrintExtraPaperAndWechatImportTest
     {
         EduPrintRecord r = new EduPrintRecord();
         r.setPrintName("事务提交窗口回归");
+        r.setTeacherId(1L);
         r.setPaperGoodsId(8L);
         r.setPrintCount(30L);
         r.setPageCount(2L);
@@ -1074,6 +1107,89 @@ public class EduPrintExtraPaperAndWechatImportTest
     }
 
     @Test
+    public void testTeacherOrStudentApplicantRequiredAndClearable() throws Exception
+    {
+        InMemoryPrintTestHarness harness = new InMemoryPrintTestHarness(500L);
+
+        // 1. 教师与学生都未填（含空白学生名、无效占位教师ID）均拒绝且不扣库存
+        EduPrintRecord missingBoth = new EduPrintRecord();
+        missingBoth.setPrintName("未填申请人");
+        missingBoth.setPaperGoodsId(8L);
+        missingBoth.setPrintCount(5L);
+        missingBoth.setPageCount(1L);
+        missingBoth.setPrintSide("1");
+        missingBoth.setStudentName("   ");
+        ServiceException ex1 = assertThrows(ServiceException.class, () -> harness.service.insertEduPrintRecord(missingBoth));
+        assertTrue(ex1.getMessage().contains("申请教师和申请学生请至少填写一项"));
+        assertEquals(500L, harness.availableSheets());
+
+        EduPrintRecord invalidTeacher = new EduPrintRecord();
+        invalidTeacher.setPrintName("占位教师无学生");
+        invalidTeacher.setTeacherId(-999L);
+        invalidTeacher.setPaperGoodsId(8L);
+        invalidTeacher.setPrintCount(5L);
+        invalidTeacher.setPageCount(1L);
+        invalidTeacher.setPrintSide("1");
+        assertThrows(ServiceException.class, () -> harness.service.insertEduPrintRecord(invalidTeacher));
+        assertEquals(500L, harness.availableSheets());
+
+        // 2. 仅填申请学生（直接填姓名，无需新建学生档案）：成功入库且出库领用人为「学生：王小明」
+        EduPrintRecord studentOnly = new EduPrintRecord();
+        studentOnly.setPrintName("学生社团活动单");
+        studentOnly.setStudentName(" 王小明 ");
+        studentOnly.setPaperGoodsId(8L);
+        studentOnly.setPaperType("8K");
+        studentOnly.setPrintCount(10L);
+        studentOnly.setPageCount(1L);
+        studentOnly.setPrintSide("1");
+        harness.service.insertEduPrintRecord(studentOnly);
+        assertNull(studentOnly.getTeacherId());
+        assertEquals("王小明", studentOnly.getStudentName());
+        assertEquals("学生：王小明", harness.outMap.get(studentOnly.getOutId()).getReceiver());
+
+        // 3. 记录印刷错误损耗：学生单据也能正确带出「学生：王小明」作为出库领用人
+        EduPrintRecord errPatch = new EduPrintRecord();
+        errPatch.setPrintId(studentOnly.getPrintId());
+        errPatch.setErrorCount(2L);
+        errPatch.setErrorRemark("卡纸损耗");
+        harness.service.recordPrintError(errPatch);
+        EduPrintRecord afterErr = harness.service.selectEduPrintRecordByPrintId(studentOnly.getPrintId());
+        assertEquals("学生：王小明", harness.outMap.get(afterErr.getErrorOutId()).getReceiver());
+
+        // 4. 仅填申请教师与同时填写教师+学生：均可成功保存
+        EduPrintRecord bothRec = new EduPrintRecord();
+        bothRec.setPrintName("教师与学生同填");
+        bothRec.setTeacherId(1L);
+        bothRec.setStudentName("李华");
+        bothRec.setPaperGoodsId(8L);
+        bothRec.setPrintCount(5L);
+        bothRec.setPageCount(1L);
+        bothRec.setPrintSide("1");
+        harness.service.insertEduPrintRecord(bothRec);
+        assertEquals(1L, bothRec.getTeacherId());
+        assertEquals("李华", bothRec.getStudentName());
+        assertEquals("测试教师", harness.outMap.get(bothRec.getOutId()).getReceiver());
+
+        // 5. 编辑清空教师并保留学生：成功且置空 teacherId
+        EduPrintRecord clearTeacherKeepStudent = new EduPrintRecord();
+        clearTeacherKeepStudent.setPrintId(bothRec.getPrintId());
+        clearTeacherKeepStudent.setClearTeacher(Boolean.TRUE);
+        clearTeacherKeepStudent.setStudentName("张同学");
+        harness.service.updateEduPrintRecord(clearTeacherKeepStudent);
+        EduPrintRecord afterSwitch = harness.service.selectEduPrintRecordByPrintId(bothRec.getPrintId());
+        assertNull(afterSwitch.getTeacherId());
+        assertEquals("张同学", afterSwitch.getStudentName());
+
+        // 6. 编辑同时清空教师和学生：拒绝
+        EduPrintRecord clearBoth = new EduPrintRecord();
+        clearBoth.setPrintId(bothRec.getPrintId());
+        clearBoth.setClearTeacher(Boolean.TRUE);
+        clearBoth.setStudentName("");
+        ServiceException ex2 = assertThrows(ServiceException.class, () -> harness.service.updateEduPrintRecord(clearBoth));
+        assertTrue(ex2.getMessage().contains("申请教师和申请学生请至少填写一项"));
+    }
+
+    @Test
     public void testRealH2DatabaseSpringTransactionalBatchRollback() throws Exception
     {
         JdbcPrintTestHarness h = new JdbcPrintTestHarness("edu_split_tx_rollback");
@@ -1082,6 +1198,7 @@ public class EduPrintExtraPaperAndWechatImportTest
 
         EduPrintRecord exam = new EduPrintRecord();
         exam.setPrintName("高三数学周测[试卷]");
+        exam.setTeacherId(1L);
         exam.setPaperGoodsId(8L);
         exam.setPaperType("8K");
         exam.setPrintCount(40L);
@@ -1092,6 +1209,7 @@ public class EduPrintExtraPaperAndWechatImportTest
 
         EduPrintRecord answer = new EduPrintRecord();
         answer.setPrintName("高三数学周测[答案]");
+        answer.setTeacherId(1L);
         answer.setPaperGoodsId(8L);
         answer.setPaperType("8K");
         answer.setPrintCount(40L);

@@ -265,4 +265,62 @@ public class PrintLedgerExportServiceTest
             assertNull(c4.getHyperlink(), "未上传的微信本地相对路径不得生成伪造死链");
         }
     }
+
+    @Test
+    public void testStudentApplicantExportInOverviewAndDetails() throws IOException
+    {
+        PrintLedgerExportServiceImpl exportService = new PrintLedgerExportServiceImpl();
+        List<EduPrintRecord> rows = new ArrayList<>();
+
+        EduPrintRecord studentOnly = new EduPrintRecord();
+        studentOnly.setPrintId(301L);
+        studentOnly.setPrintName("社团宣传单");
+        studentOnly.setTeacherId(null);
+        studentOnly.setTeacherName(null);
+        studentOnly.setStudentName("王小明");
+        studentOnly.setPaperGoodsName("8K纸");
+        studentOnly.setPaperType("8K");
+        studentOnly.setPrintCount(20L);
+        studentOnly.setPageCount(1L);
+        studentOnly.setPrintSide("1");
+        studentOnly.setTemplatePaperCount(1L);
+        studentOnly.setPreviewPaperCount(1L);
+        studentOnly.setTotalPages(22L);
+        studentOnly.setStatus("1");
+        studentOnly.setPrintTime(new Date(1728896400000L));
+        rows.add(studentOnly);
+
+        EduPrintRecord bothApplicants = new EduPrintRecord();
+        bothApplicants.setPrintId(302L);
+        bothApplicants.setPrintName("竞赛辅导资料");
+        bothApplicants.setTeacherId(10L);
+        bothApplicants.setTeacherName("李老师");
+        bothApplicants.setStudentName("张华");
+        bothApplicants.setPaperGoodsName("8K纸");
+        bothApplicants.setPaperType("8K");
+        bothApplicants.setPrintCount(10L);
+        bothApplicants.setPageCount(2L);
+        bothApplicants.setPrintSide("2");
+        bothApplicants.setTemplatePaperCount(1L);
+        bothApplicants.setPreviewPaperCount(1L);
+        bothApplicants.setTotalPages(12L);
+        bothApplicants.setStatus("1");
+        bothApplicants.setPrintTime(new Date(1728892800000L));
+        rows.add(bothApplicants);
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        exportService.exportLedgerToStream(out, rows);
+
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(out.toByteArray())))
+        {
+            Sheet overview = wb.getSheet("总览");
+            Sheet details = wb.getSheet("明细");
+
+            assertEquals("学生：王小明", overview.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("李老师", overview.getRow(2).getCell(0).getStringCellValue());
+
+            assertEquals("学生：王小明", details.getRow(1).getCell(1).getStringCellValue());
+            assertEquals("李老师 / 学生：张华", details.getRow(2).getCell(1).getStringCellValue());
+        }
+    }
 }

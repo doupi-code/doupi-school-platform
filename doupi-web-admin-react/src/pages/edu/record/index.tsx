@@ -26,6 +26,8 @@ import {
   mergePurposeAndRemark,
   togglePurposeOrRemarkTag,
   isUploadedAttachmentUrl,
+  hasValidTeacherId,
+  hasValidApplicant,
   type PrintCountPreset,
 } from './printRules';
 import PrintPurposeConfigModal, { type PrintPresetTab } from './PrintPurposeConfigModal';
@@ -342,10 +344,13 @@ const PrintRecordPage: React.FC = () => {
   const watchedPrintName = Form.useWatch('printName', form);
   const watchedPrintPurpose = Form.useWatch('printPurpose', form);
   const watchedTeacherId = Form.useWatch('teacherId', form);
+  const watchedStudentName = Form.useWatch('studentName', form);
   const watchedUsageScope = Form.useWatch('usageScope', form);
   const watchedReviewConfirmed = Form.useWatch('reviewConfirmed', form);
   const watchedEditPurpose = Form.useWatch('printPurpose', editForm);
   const watchedEditUsageScope = Form.useWatch('usageScope', editForm);
+  const watchedEditTeacherId = Form.useWatch('teacherId', editForm);
+  const watchedEditStudentName = Form.useWatch('studentName', editForm);
 
   // 可配置的文印快捷选项（常用用途 + 常用印刷份数，同步系统字典）
   const [purposeOptions, setPurposeOptions] = useState<string[]>(DEFAULT_PRINT_PURPOSE_OPTIONS);
@@ -805,7 +810,7 @@ const PrintRecordPage: React.FC = () => {
     triggerSaveRecordDraft(allValues);
   };
 
-  // 选择教师时自动联动其任教年级
+  // 选择教师时自动联动其任教年级；清空教师时同步清空 teacherName
   const handleTeacherChange = (teacherId: any) => {
     const t = teacherList.find((item) => item.teacherId === teacherId);
     if (t) {
@@ -817,6 +822,9 @@ const PrintRecordPage: React.FC = () => {
         setSelectedGrade(t.grade);
       }
       if (ocrResult) applyTeacherToQueue(t);
+      triggerSaveRecordDraft(form.getFieldsValue());
+    } else if (teacherId === undefined || teacherId === null || teacherId === '') {
+      form.setFieldsValue({ teacherName: '' });
       triggerSaveRecordDraft(form.getFieldsValue());
     }
   };
@@ -1241,6 +1249,7 @@ const PrintRecordPage: React.FC = () => {
         paperGoodsId: defaultGoodsId,
         printCount: 1,
         pageCount: 1,
+        studentName: '',
         usageScope: undefined,
         classIds: [],
         splitAnswer: false,
@@ -1361,6 +1370,7 @@ const PrintRecordPage: React.FC = () => {
           paperGoodsId: defaultGoodsId,
           printCount: 1,
           pageCount: 1,
+          studentName: '',
           splitAnswer: false,
           answerPageCount: 1,
           answerPrintCount: 2,
@@ -1498,7 +1508,7 @@ const PrintRecordPage: React.FC = () => {
           classIds: parseClassSelectionFromRecord(cachedTaskDraft as any, classList),
         }
       : {
-          printName: task.printName, teacherId: task.teacherId, teacherName: task.teacherName,
+          printName: task.printName, teacherId: task.teacherId, teacherName: task.teacherName, studentName: '',
           grade: task.grade, classId: task.classId, className: task.className,
           usageScope: inferUsageScopeFromRecord(task, classList),
           classIds: parseClassSelectionFromRecord(task, classList),
@@ -1650,21 +1660,19 @@ const PrintRecordPage: React.FC = () => {
         return;
       }
 
-      // 未匹配或未选择申请教师时，禁止提交并提示用户
-      const rawTeacherId = values.teacherId;
-      if (rawTeacherId === undefined || rawTeacherId === null || rawTeacherId === '' || Number(rawTeacherId) === -999) {
-        message.warning('请先选择「申请教师」：未匹配到教师时请在下拉框手动选择，或点击「新建教师」后再保存');
+      // 申请教师与申请学生必须至少填写一项（申请学生直接输入，无需建档）
+      const studentName = (values.studentName || '').trim();
+      const hasTeacher = hasValidTeacherId(values.teacherId);
+      if (!hasTeacher && !studentName) {
+        message.warning('请至少填写「申请教师」或「申请学生」后再保存');
         return;
       }
 
       // 智能补齐 teacherName、className 与 paperGoodsId，确保数据库数据完整
-      let teacherId = values.teacherId === -999 ? undefined : values.teacherId;
-      let teacherName = values.teacherName;
-      if (values.teacherId === -999) {
-        const found = teacherList.find((t) => t.teacherId === -999);
-        teacherName = found?.rawName || found?.teacherName?.replace(/\s*\(自动识别\)/, '') || teacherName;
-      } else if (!teacherName && values.teacherId) {
-        const t = teacherList.find((item) => String(item.teacherId) === String(values.teacherId));
+      const teacherId = hasTeacher ? values.teacherId : null;
+      let teacherName = hasTeacher ? values.teacherName : '';
+      if (hasTeacher && !teacherName) {
+        const t = teacherList.find((item) => String(item.teacherId) === String(teacherId));
         if (t) teacherName = t.teacherName;
       }
 
@@ -1819,6 +1827,7 @@ const PrintRecordPage: React.FC = () => {
           printTime: formattedPrintTime,
           teacherId,
           teacherName,
+          studentName,
           classId,
           className,
           paperGoodsId,
@@ -1843,6 +1852,7 @@ const PrintRecordPage: React.FC = () => {
           printTime: formattedPrintTime,
           teacherId,
           teacherName,
+          studentName,
           classId,
           className,
           paperGoodsId,
@@ -1922,6 +1932,8 @@ const PrintRecordPage: React.FC = () => {
         printTime: formattedPrintTime,
         teacherId,
         teacherName,
+        studentName,
+        ...(isEdit ? { clearTeacher: !hasTeacher } : {}),
         classId,
         className,
         paperGoodsId,
@@ -2131,6 +2143,7 @@ const PrintRecordPage: React.FC = () => {
       colorCategory: record.colorCategory || '黑白',
       printPurpose: mergePurposeAndRemark(record.printPurpose || record.purpose, record.remark),
       teacherId: record.teacherId,
+      studentName: record.studentName || '',
       grade: record.grade,
       classId: record.classId,
       className: record.className,
@@ -2154,6 +2167,12 @@ const PrintRecordPage: React.FC = () => {
     if (!editTarget) return;
     try {
       const values = await editForm.validateFields();
+      const editStudentName = (values.studentName || '').trim();
+      const editHasTeacher = hasValidTeacherId(values.teacherId);
+      if (!editHasTeacher && !editStudentName) {
+        message.warning('请至少填写「申请教师」或「申请学生」后再保存');
+        return;
+      }
       const { classIds: selectedClassIds, usageScope: selectedUsageScope, ...restEditValues } = values;
       const resolvedClass = resolveUsageClassPayload(
         selectedUsageScope,
@@ -2168,6 +2187,9 @@ const PrintRecordPage: React.FC = () => {
       await updateRecord({
         printId: editTarget.printId,
         ...restEditValues,
+        teacherId: editHasTeacher ? values.teacherId : null,
+        clearTeacher: !editHasTeacher,
+        studentName: editStudentName,
         printTime: formattedPrintTime,
         printPurpose: (values.printPurpose || '').trim(),
         remark: '',
@@ -2549,6 +2571,24 @@ const PrintRecordPage: React.FC = () => {
       dataIndex: 'teacherName',
       width: 100,
       align: 'center',
+      render: (_, record) => record.teacherName || <Text type="secondary">-</Text>,
+    },
+    {
+      title: renderSortHeader('申请学生', 'studentName', '申请学生', 'r.student_name', 'ascend', 'center'),
+      dataIndex: 'studentName',
+      width: 105,
+      align: 'center',
+      ellipsis: true,
+      render: (_, record) =>
+        record.studentName ? (
+          <Tooltip title={record.studentName} placement="topLeft">
+            <Tag color="geekblue" style={{ margin: 0, maxWidth: 92, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {record.studentName}
+            </Tag>
+          </Tooltip>
+        ) : (
+          <Text type="secondary">-</Text>
+        ),
     },
     {
       title: renderSortHeader('经办人', 'operator', '经办人', 'r.operator', 'ascend', 'center'),
@@ -3781,10 +3821,31 @@ const PrintRecordPage: React.FC = () => {
                   </Col>
                 </Row>
 
-                {/* 第 4 行：申请教师 + 使用归属（个人用途 / 班级用途必选其一）+ 选班级用途后显示必选关联班级 + 文印经办人 + 印刷时间 */}
+                {/* 第 4 行：申请教师 + 申请学生（至少填一项）+ 使用归属（个人用途 / 班级用途必选其一）+ 文印经办人 + 印刷时间 */}
                 <Row gutter={12}>
-                  <Col span={watchedUsageScope === 'class' ? 4 : 6}>
-                    <Form.Item name="teacherId" label={<span style={{ fontWeight: 600 }}>申请教师</span>} rules={[{ required: true, message: '请选择申请教师' }]} style={{ marginBottom: 8 }}>
+                  <Col span={5}>
+                    <Form.Item
+                      name="teacherId"
+                      dependencies={['studentName']}
+                      required={!Boolean((watchedStudentName || '').trim())}
+                      label={
+                        <Space size={4}>
+                          <span style={{ fontWeight: 600 }}>申请教师</span>
+                          <span style={{ fontSize: 11, color: '#8c8c8c', fontWeight: 'normal' }}>与学生二选一</span>
+                        </Space>
+                      }
+                      rules={[
+                        ({ getFieldValue }) => ({
+                          validator(_, value) {
+                            if (hasValidApplicant(value, getFieldValue('studentName'))) {
+                              return Promise.resolve();
+                            }
+                            return Promise.reject(new Error('教师与学生请至少填一项'));
+                          },
+                        }),
+                      ]}
+                      style={{ marginBottom: 8 }}
+                    >
                       <TooltipSelect
                         tooltip={selectedTeacherTooltip}
                         placeholder="选择教师"
@@ -3818,7 +3879,39 @@ const PrintRecordPage: React.FC = () => {
                       />
                     </Form.Item>
                   </Col>
-                  <Col span={watchedUsageScope === 'class' ? 5 : 6}>
+                  <Col span={5}>
+                    <Form.Item
+                      name="studentName"
+                      dependencies={['teacherId']}
+                      required={!hasValidTeacherId(watchedTeacherId)}
+                      label={
+                        <Space size={4}>
+                          <span style={{ fontWeight: 600 }}>申请学生</span>
+                          <span style={{ fontSize: 11, color: '#8c8c8c', fontWeight: 'normal' }}>直接填写</span>
+                        </Space>
+                      }
+                      rules={[
+                        { max: 50, message: '申请学生姓名不能超过50字' },
+                        ({ getFieldValue }) => ({
+                          validator(_, value) {
+                            if (hasValidApplicant(getFieldValue('teacherId'), value)) {
+                              return Promise.resolve();
+                            }
+                            return Promise.reject(new Error('教师与学生请至少填一项'));
+                          },
+                        }),
+                      ]}
+                      style={{ marginBottom: 8 }}
+                    >
+                      <TooltipInput
+                        tooltip={watchedStudentName && watchedStudentName.length > 8 ? watchedStudentName : undefined}
+                        placeholder="填写学生姓名"
+                        maxLength={50}
+                        allowClear
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={5}>
                     <Form.Item
                       name="usageScope"
                       label={<span style={{ fontWeight: 600 }}>使用归属</span>}
@@ -3861,8 +3954,30 @@ const PrintRecordPage: React.FC = () => {
                       </Radio.Group>
                     </Form.Item>
                   </Col>
-                  {watchedUsageScope === 'class' && (
-                    <Col span={6}>
+                  <Col span={4}>
+                    <Form.Item name="operator" label={<span style={{ fontWeight: 600 }}>文印经办人</span>} rules={[{ required: true, message: '请选择经办人' }]} style={{ marginBottom: 8 }}>
+                      <Select
+                        placeholder="选择经办人"
+                        showSearch
+                        allowClear
+                        options={operatorOptions}
+                      />
+                    </Form.Item>
+                  </Col>
+                  <Col span={5}>
+                    <Form.Item name="printTime" label={<span style={{ fontWeight: 600 }}>印刷时间</span>} rules={[{ required: true }]} style={{ marginBottom: 8 }}>
+                      <DatePicker
+                        showTime
+                        format="YYYY-MM-DD HH:mm:ss"
+                        style={{ width: '100%' }}
+                        placeholder="选择印刷时间"
+                      />
+                    </Form.Item>
+                  </Col>
+                </Row>
+                {watchedUsageScope === 'class' && (
+                  <Row gutter={12}>
+                    <Col span={24}>
                       <Form.Item
                         name="classIds"
                         label={<span style={{ fontWeight: 600 }}>关联班级</span>}
@@ -3874,7 +3989,7 @@ const PrintRecordPage: React.FC = () => {
                           tooltip={selectedClassesTooltip}
                           mode="multiple"
                           maxTagCount="responsive"
-                          placeholder="选择班级（多选/全年级）"
+                          placeholder="选择班级（支持多选或选择全年级）"
                           allowClear
                           showSearch
                           filterOption={(input, option) =>
@@ -3899,28 +4014,8 @@ const PrintRecordPage: React.FC = () => {
                         />
                       </Form.Item>
                     </Col>
-                  )}
-                  <Col span={watchedUsageScope === 'class' ? 4 : 6}>
-                    <Form.Item name="operator" label={<span style={{ fontWeight: 600 }}>文印经办人</span>} rules={[{ required: true, message: '请选择经办人' }]} style={{ marginBottom: 8 }}>
-                      <Select
-                        placeholder="选择经办人"
-                        showSearch
-                        allowClear
-                        options={operatorOptions}
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col span={watchedUsageScope === 'class' ? 5 : 6}>
-                    <Form.Item name="printTime" label={<span style={{ fontWeight: 600 }}>印刷时间</span>} rules={[{ required: true }]} style={{ marginBottom: 8 }}>
-                      <DatePicker
-                        showTime
-                        format="YYYY-MM-DD HH:mm:ss"
-                        style={{ width: '100%' }}
-                        placeholder="选择印刷时间"
-                      />
-                    </Form.Item>
-                  </Col>
-                </Row>
+                  </Row>
+                )}
 
                 {/* 第 5 行：合并后的「用途与备注」（保留原 TextArea 文本框样式 + 可配置常用用途 + 装订工艺快捷标签） */}
                 <Row gutter={12}>
@@ -4813,7 +4908,9 @@ const PrintRecordPage: React.FC = () => {
               🖨️ {completeTarget.printName}
             </div>
             <div style={{ fontSize: 11, color: '#595959', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              <span>教师: <b>{completeTarget.teacherName || '-'}</b></span>
+              {completeTarget.teacherName && <span>教师: <b>{completeTarget.teacherName}</b></span>}
+              {completeTarget.studentName && <span>学生: <b>{completeTarget.studentName}</b></span>}
+              {!completeTarget.teacherName && !completeTarget.studentName && <span>申请人: <b>-</b></span>}
               <span>份数: <b style={{ color: '#1677FF' }}>{completeTarget.printCount} 份</b></span>
               <span>纸张: <b>{completeTarget.paperGoodsName || completeTarget.paperType || 'A4'}</b></span>
             </div>
@@ -4912,7 +5009,7 @@ const PrintRecordPage: React.FC = () => {
           </Row>
 
           <Row gutter={10}>
-            <Col span={10}>
+            <Col span={14}>
               <Form.Item
                 name="paperGoodsId"
                 label="用纸物品（联动出库）"
@@ -4930,7 +5027,7 @@ const PrintRecordPage: React.FC = () => {
                 />
               </Form.Item>
             </Col>
-            <Col span={6}>
+            <Col span={10}>
               <Form.Item
                 name="colorCategory"
                 label="颜色类别"
@@ -4944,18 +5041,59 @@ const PrintRecordPage: React.FC = () => {
                 </Radio.Group>
               </Form.Item>
             </Col>
-            <Col span={8}>
-              <Form.Item name="teacherId" label="申请教师" style={{ marginBottom: 10 }}>
+          </Row>
+
+          <Row gutter={10}>
+            <Col span={12}>
+              <Form.Item
+                name="teacherId"
+                dependencies={['studentName']}
+                required={!Boolean((watchedEditStudentName || '').trim())}
+                label="申请教师（与学生至少填一项）"
+                rules={[
+                  ({ getFieldValue }) => ({
+                    validator(_, value) {
+                      if (hasValidApplicant(value, getFieldValue('studentName'))) {
+                        return Promise.resolve();
+                      }
+                      return Promise.reject(new Error('申请教师与申请学生请至少填写一项'));
+                    },
+                  }),
+                ]}
+                style={{ marginBottom: 10 }}
+              >
                 <Select
                   placeholder="选择教师"
                   showSearch
-                  optionFilterProp="children"
+                  optionFilterProp="label"
                   allowClear
                   options={teacherList.map((t: any) => ({
                     label: `${t.teacherName}（${t.subject || ''}）`,
                     value: t.teacherId,
                   }))}
                 />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="studentName"
+                dependencies={['teacherId']}
+                required={!hasValidTeacherId(watchedEditTeacherId)}
+                label="申请学生（直接填写）"
+                rules={[
+                  { max: 50, message: '申请学生姓名不能超过50字' },
+                  ({ getFieldValue }) => ({
+                    validator(_, value) {
+                      if (hasValidApplicant(getFieldValue('teacherId'), value)) {
+                        return Promise.resolve();
+                      }
+                      return Promise.reject(new Error('申请教师与申请学生请至少填写一项'));
+                    },
+                  }),
+                ]}
+                style={{ marginBottom: 10 }}
+              >
+                <Input placeholder="直接填写学生姓名，无需新建" maxLength={50} allowClear />
               </Form.Item>
             </Col>
           </Row>
@@ -5233,7 +5371,8 @@ const PrintRecordPage: React.FC = () => {
               <Text strong>{currentRecord.printName}</Text>
             </Descriptions.Item>
             <Descriptions.Item label="申请教师">{currentRecord.teacherName || '-'}</Descriptions.Item>
-            <Descriptions.Item label="使用归属 / 班级">
+            <Descriptions.Item label="申请学生">{currentRecord.studentName || '-'}</Descriptions.Item>
+            <Descriptions.Item label="使用归属 / 班级" span={2}>
               {currentRecord.className === PERSONAL_USAGE_LABEL ? (
                 <Tag color="purple">{PERSONAL_USAGE_LABEL}</Tag>
               ) : (
