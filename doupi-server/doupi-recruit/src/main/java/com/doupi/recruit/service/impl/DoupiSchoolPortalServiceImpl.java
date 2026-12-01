@@ -15,25 +15,120 @@ import com.doupi.recruit.service.IDoupiSchoolPortalService;
 
 /**
  * 汉外华襄复读中心 - 官网门户数据与业务实现类
- * 
+ *
+ * <p><b>所属模块：</b>{@code doupi-recruit}（招生与校园门户模块）<br>
+ * <b>所属分层：</b>{@code ServiceImpl}（门户业务服务实现层，实现 {@link IDoupiSchoolPortalService}）</p>
+ *
+ * <p><b>核心职责与整体功能定位：</b>
+ * 负责汉外华襄复读中心官网门户展示数据及后台门户配置能力的初始化、查询过滤与持久化同步，主要涵盖：
+ * <ol>
+ *   <li>应用启动阶段通过 {@link PostConstruct} 在内存中初始化站点基础信息、师资团队、静态资讯/公告、班型计划、校园设施点位与常见问答（FAQ）目录；</li>
+ *   <li>站点基础配置的双源读取与双写同步（以内存 {@code siteData} 为基线，优先融合数据库 {@code sys_config} 中的 {@code portal.*} 覆盖项）；</li>
+ *   <li>面向官网前端与管理后台提供师资、资讯/公告、班型、校园导览及 FAQ 的条件筛选与详情检索能力。</li>
+ * </ol></p>
+ *
+ * <p><b>核心依赖组件与第三方库：</b>
+ * <ul>
+ *   <li>{@link ISysConfigService}（可选注入，{@code required = false}）：读写系统参数表 {@code sys_config}（底层经 {@code RedisCache} 与 {@code SysConfigMapper}）；</li>
+ *   <li>{@link ISysNoticeService}（可选注入，{@code required = false}）：读取系统通知公告表 {@code sys_notice}（底层经 {@code SysNoticeMapper}）；</li>
+ *   <li>{@link DateUtils}、{@link StringUtils}：平台公共日期格式化与字符串判空工具；</li>
+ *   <li>Spring Framework（{@link Service}、{@link Autowired}、Jakarta {@link PostConstruct}）与 JDK {@link ConcurrentHashMap}、Stream API。</li>
+ * </ul></p>
+ *
+ * <p><b>业务定位与适用场景：</b>
+ * 作为门户展示数据的聚合层与兜底数据源，服务于后台 CMS 配置接口（{@code /cms/portal/*}）与官网公开查询接口（{@code /api/public/v1/*}）。
+ * 通过 {@code required = false} 与异常静默降级策略，保证在独立部署或尚未配置系统表数据时仍可依靠内存基线稳定提供官网门户展示；
+ * 注：官网公开端点的站点配置与资讯正文已逐步切换至 {@code doupi-cms} 模块的 {@code PublicCmsService}，师资、班型、设施、FAQ 及后台 {@code /cms/portal/config} 仍由本类直接承接。</p>
+ *
+ * <p><b>【调用总览】</b>
+ * <ul>
+ *   <li><b>上游调用方：</b>
+ *     <ul>
+ *       <li>{@code DoupiSchoolCmsController}（{@code /cms/portal/*}）：调用 {@link #getSiteInfo()}、{@link #updateSiteInfo(Map)}、{@link #getTeachers(String, String, String)}、{@link #getFacilities(String)}、{@link #getFaqs(String)}；</li>
+ *       <li>{@code DoupiSchoolPublicController}（{@code /api/public/v1/*}）：调用 {@link #getTeachers(String, String, String)}、{@link #getTeacherById(String)}、{@link #getClassPlans()}、{@link #getFacilities(String)}、{@link #getFaqs(String)}；</li>
+ *       <li>Spring 容器启动生命周期：自动触发 {@link #initPortalData()} 完成内存数据集初始化。</li>
+ *     </ul>
+ *   </li>
+ *   <li><b>下游依赖：</b>
+ *     <ul>
+ *       <li>{@link ISysConfigService} → {@code SysConfigServiceImpl} → {@code RedisCache} / {@code SysConfigMapper} → 数据表 {@code sys_config}；</li>
+ *       <li>{@link ISysNoticeService} → {@code SysNoticeServiceImpl} → {@code SysNoticeMapper} → 数据表 {@code sys_notice}；</li>
+ *       <li>类内部内存数据集：{@code siteData}、{@code teacherList}、{@code articleList}、{@code classPlanList}、{@code facilityList}、{@code faqList}。</li>
+ *     </ul>
+ *   </li>
+ * </ul></p>
+ *
  * @author doupi
  */
 @Service
 public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
 {
+    /**
+     * 系统参数配置服务（可选注入，防止模块解耦或单测环境未装配 doupi-system 时启动失败；运行时用于读写 sys_config 表中的 portal.* 配置）
+     */
     @Autowired(required = false)
     private ISysConfigService configService;
 
+    /**
+     * 系统通知公告服务（可选注入，未装配或查询异常时自动回退至内存静态资讯列表 articleList）
+     */
     @Autowired(required = false)
     private ISysNoticeService noticeService;
 
+    /**
+     * 官网站点基础配置与首页公信力统计内存快照（采用 ConcurrentHashMap 以支持后台 updateSiteInfo 并发写与前端 getSiteInfo 并发读）
+     */
     private final Map<String, Object> siteData = new ConcurrentHashMap<>();
+
+    /**
+     * 名师团队与管理骨干内存目录（启动初始化后仅读不改，保持固定展示顺序）
+     */
     private final List<Map<String, Object>> teacherList = new ArrayList<>();
+
+    /**
+     * 校园动态、校园公告与高考资讯内置兜底列表（当 noticeService 不可用或无发布公告时作为降级数据源）
+     */
     private final List<Map<String, Object>> articleList = new ArrayList<>();
+
+    /**
+     * 复读中心招生班型与学位名额配置列表（启动初始化后供官网招生班型页只读查询）
+     */
     private final List<Map<String, Object>> classPlanList = new ArrayList<>();
+
+    /**
+     * 校园建筑与生活/教学/运动/安全设施导览点位列表（含前端校园地图百分比坐标）
+     */
     private final List<Map<String, Object>> facilityList = new ArrayList<>();
+
+    /**
+     * 招生政策、费用、课程与住宿常见问答（FAQ）内存列表
+     */
     private final List<Map<String, Object>> faqList = new ArrayList<>();
 
+    /**
+     * Bean 初始化钩子：统一加载门户各板块内存基线数据
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 在 Spring 完成依赖注入后依次调用 6 个板块初始化方法，填充站点基础信息、师资、文章、班型、设施与 FAQ 内存集合。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及数据库事务（纯内存装配）。</li>
+     *   <li>权限校验：容器启动内部生命周期方法（{@link PostConstruct}），无权限注解。</li>
+     *   <li>参数校验：无入参。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 各子初始化方法内部均先清空目标列表或覆盖键值，保证即便被显式重复调用也不会产生数据重复堆积；无受检异常抛出。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：Spring IoC 容器在实例化 {@code DoupiSchoolPortalServiceImpl} 并完成字段注入后自动触发。</li>
+     *   <li>内部依赖：依次调用 {@link #initSiteData()}、{@link #initTeachers()}、{@link #initArticles()}、{@link #initClassPlans()}、{@link #initFacilities()}、{@link #initFaqs()}。</li>
+     *   <li>下游交互：写入类成员变量 {@code siteData}、{@code teacherList}、{@code articleList}、{@code classPlanList}、{@code facilityList}、{@code faqList}，不访问数据库。</li>
+     *   <li>返回流向：无返回值（{@code void}），初始化结果驻留于 Spring 单例内存供后续查询请求复用。</li>
+     * </ul></p>
+     */
     @PostConstruct
     public void initPortalData()
     {
@@ -45,6 +140,34 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         initFaqs();
     }
 
+    /**
+     * 初始化官网站点基础信息与首页公信力模块默认数据
+     *
+     * <p><b>核心业务逻辑：</b>
+     * <ol>
+     *   <li>写入站点中英文名称、品牌标识、核心标语（slogan/kicker/subtitle）、校区地址、热线、办公时间与备案号；</li>
+     *   <li>组装首页「核心成效数据」（{@code results}）与「校园硬核参数」（{@code campusStats}）统计卡片列表；</li>
+     *   <li>组装「办学特色四大理由」（{@code reasons}，附带前端跳转路由）及「优秀学子故事」（{@code successStories}）。</li>
+     * </ol></p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有初始化方法，无权限注解。</li>
+     *   <li>参数校验：无入参。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 直接向线程安全的 {@link ConcurrentHashMap} 写入固定键值对，重复执行会按同 key 覆盖；不访问外部服务，无异常风险。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initPortalData()}。</li>
+     *   <li>内部依赖：调用 {@link #buildStat(String, String)}、{@link #buildReason(String, String, String)}、{@link #buildStory(String, int, int, String, String)} 构建展示项 Map。</li>
+     *   <li>下游交互：仅填充内存映射 {@code siteData}，不操作数据库。</li>
+     *   <li>返回流向：无返回值（{@code void}），供 {@link #getSiteInfo()} 读取或 {@link #updateSiteInfo(Map)} 局部覆盖。</li>
+     * </ul></p>
+     */
     private void initSiteData()
     {
         siteData.put("siteName", "汉外华襄复读中心");
@@ -91,8 +214,33 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         siteData.put("successStories", stories);
     }
 
+    /**
+     * 初始化师资团队与学校管理层名录
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 清空现有 {@code teacherList} 后，按管理层（{@code management}）与学科首席/骨干教师（{@code faculty}）顺序录入 13 位核心名师档案。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有初始化方法，无权限注解。</li>
+     *   <li>参数校验：无入参。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 每次执行先调用 {@code teacherList.clear()} 保证幂等重建，避免重入导致名录重复；所有数据为静态常量，不会抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initPortalData()}。</li>
+     *   <li>内部依赖：多次调用 {@link #addTeacher(String, String, String, String, String, String, List, String, String, int, String)} 构造并追加教师档案。</li>
+     *   <li>下游交互：写入内存列表 {@code teacherList}，不操作数据库。</li>
+     *   <li>返回流向：无返回值（{@code void}），数据供 {@link #getTeachers(String, String, String)} 与 {@link #getTeacherById(String)} 检索。</li>
+     * </ul></p>
+     */
     private void initTeachers()
     {
+        // 先清空再重建，确保 @PostConstruct 或手工重刷时不会叠加重复教师记录
         teacherList.clear();
         addTeacher("wang-zhong", "王忠", "化学", "校长", "principal", "management",
             Arrays.asList("中学正高级教师", "化学特级教师", "国际奥赛金牌教练"),
@@ -160,11 +308,52 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
             "涵养品格，以文育人，静水流深。", 35, "湖北省有突出贡献专家");
     }
 
+    /**
+     * 构造单名教师完整档案并追加至内存名录
+     *
+     * <p><b>核心业务逻辑：</b>
+     * <ol>
+     *   <li>组装教师基础标识（同时写入 {@code id} 与 {@code slug} 以兼容路由及详情页查询）、学科、职务、分组与资质标签；</li>
+     *   <li>基于教龄 {@code years} 推算带班届数、清北学子数与平均提分 3 项量化统计卡片；</li>
+     *   <li>生成统一格式的三段式教学生涯履历（{@code career}）及学生评价寄语（{@code review}）后加入 {@code teacherList}。</li>
+     * </ol></p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有辅助方法，无权限注解。</li>
+     *   <li>参数校验：无注解校验，调用方需传入非空姓名、唯一 ID 与合理正整数教龄。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 若 {@code years} 小于 2，{@code years / 2} 整除将得出 0 届毕业班；{@code tags} 建议传入不可空集合以免前端渲染空指针。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initTeachers()}。</li>
+     *   <li>内部依赖：调用 {@link #buildStat(String, String)} 构建教学成果指标、{@link #buildCareer(String, String)} 构建履历时间轴。</li>
+     *   <li>下游交互：向内存列表 {@code teacherList} 追加元素，无数据库交互。</li>
+     *   <li>返回流向：无返回值（{@code void}），结果作为 {@code teacherList} 的条目供查询接口返回。</li>
+     * </ul></p>
+     *
+     * @param id       教师唯一标识与 URL slug（如 {@code wang-zhong}）
+     * @param name     教师姓名
+     * @param subject  任教学科名称（如 {@code 化学}、{@code 数学}）
+     * @param role     职务或头衔（如 {@code 校长}、{@code 数学学科首席教师}）
+     * @param group    师资层级分组（约定取值：{@code principal}、{@code special}、{@code backbone}、{@code excellent}）
+     * @param category 岗位大类（约定取值：{@code management} 管理团队、{@code faculty} 学科教师）
+     * @param tags     资质荣誉标签列表（如特级教师、奥赛教练等）
+     * @param intro    教师个人履历简介
+     * @param motto    教学理念/教育格言
+     * @param years    从教年限（用于推算教学成果统计展示值）
+     * @param honor    核心荣誉称号摘要
+     */
     private void addTeacher(String id, String name, String subject, String role, String group, String category,
                             List<String> tags, String intro, String motto, int years, String honor)
     {
         Map<String, Object> t = new HashMap<>();
         t.put("id", id);
+        // 同时冗余写入 slug，便于前端详情页路由按语义化短链或主键统一检索
         t.put("slug", id);
         t.put("name", name);
         t.put("subject", subject);
@@ -176,6 +365,7 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         t.put("motto", motto);
         t.put("years", years);
         t.put("honor", honor);
+        // 按教龄确定性派生三项教学成果指标，保证每次重启展示数值稳定一致而非随机抖动
         t.put("stats", Arrays.asList(
             buildStat(String.valueOf(years / 2), "届高三毕业班"),
             buildStat(String.valueOf(15 + (years % 10) * 3), "名清北学子"),
@@ -190,8 +380,33 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         teacherList.add(t);
     }
 
+    /**
+     * 初始化官网静态资讯与公告兜底数据集
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 清空 {@code articleList} 后，按「校园动态」（{@code updates}）、「校园公告」（{@code notices}）、「高考资讯」（{@code gaokao}）三大栏目填充静态预设文章。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有初始化方法，无权限注解。</li>
+     *   <li>参数校验：无入参。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 先清空再写入保证重入幂等；当 {@code noticeService} 不可用或未返回动态公告时，{@link #getArticles} 与 {@link #getArticleDetail} 会回退使用本集合。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initPortalData()}。</li>
+     *   <li>内部依赖：多次调用 {@link #addArticle(String, String, String, String, String, String, List, boolean, List)}。</li>
+     *   <li>下游交互：写入内存列表 {@code articleList}，不操作数据库。</li>
+     *   <li>返回流向：无返回值（{@code void}），作为资讯查询降级数据源留存内存。</li>
+     * </ul></p>
+     */
     private void initArticles()
     {
+        // 重建前清空静态文章列表，防止重复初始化造成同一文章多次出现
         articleList.clear();
         // updates (校园动态)
         addArticle("feedback-meeting", "updates", "2026.09.18", "校园动态",
@@ -288,6 +503,41 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
             ), false, Collections.emptyList());
     }
 
+    /**
+     * 构造单篇静态资讯/公告记录并加入内存列表
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 将文章标识、栏目、日期、分类、标题、摘要、分段正文、置顶标记与附件文件名列表封装为 {@link Map}，
+     * 并生成区间在 {@code [1200, 1999]} 的初始展示阅读量后追加至 {@code articleList}。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有辅助方法，无权限注解。</li>
+     *   <li>参数校验：无注解校验，{@code body} 与 {@code attachments} 建议传入非空集合（无附件时传 {@link Collections#emptyList()}）。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 阅读量在初始化时通过 {@link Math#random()} 生成一次并固定在内存中，避免每次查询列表时数值跳变。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initArticles()}。</li>
+     *   <li>内部依赖：{@link Math#random()}。</li>
+     *   <li>下游交互：向内存列表 {@code articleList} 追加记录，无数据库交互。</li>
+     *   <li>返回流向：无返回值（{@code void}）。</li>
+     * </ul></p>
+     *
+     * @param id          文章唯一短标识（如 {@code feedback-meeting}）
+     * @param kind        所属一级栏目（{@code updates} 校园动态、{@code notices} 校园公告、{@code gaokao} 高考资讯）
+     * @param date        发布展示日期字符串（格式 {@code yyyy.MM.dd}）
+     * @param category    文章二级分类标签（如 {@code 校园动态}、{@code 重要公告}、{@code 政策解读}）
+     * @param title       文章标题
+     * @param excerpt     列表页摘要文案
+     * @param body        正文段落字符串列表（前端按段渲染）
+     * @param pinned      是否置顶展示标记
+     * @param attachments 附件名称列表（无附件时为空列表）
+     */
     private void addArticle(String id, String kind, String date, String category, String title, String excerpt,
                             List<String> body, boolean pinned, List<String> attachments)
     {
@@ -301,12 +551,39 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         a.put("body", body);
         a.put("pinned", pinned);
         a.put("attachments", attachments);
+        // 预设基线阅读量 1200~1999，避免静态兜底文章显示 0 阅读影响门户展示体验
         a.put("views", 1200 + (int)(Math.random() * 800));
         articleList.add(a);
     }
 
+    /**
+     * 初始化复读中心招生班型与学位名额数据
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 清空 {@code classPlanList} 后，依次配置「基础夯实班」（{@code foundation}）、「强化提升班」（{@code advance}）
+     * 与「拔尖冲刺班」（{@code elite}）三档分层班型的班额、课时、住宿标准、计划招生数（{@code seats}）、已录人数（{@code taken}）及入学要求（{@code req}）。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有初始化方法，无权限注解。</li>
+     *   <li>参数校验：无入参。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 每次执行先清空集合保证幂等；其中 {@code seats} 与 {@code taken} 为门户静态展示配额，不参与真实报名扣减事务。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initPortalData()}。</li>
+     *   <li>内部依赖：仅使用 JDK {@link HashMap} 与 {@link Arrays#asList(Object[])}。</li>
+     *   <li>下游交互：写入内存列表 {@code classPlanList}，无数据库交互。</li>
+     *   <li>返回流向：无返回值（{@code void}），数据供 {@link #getClassPlans()} 直接返回给官网展示。</li>
+     * </ul></p>
+     */
     private void initClassPlans()
     {
+        // 先清空确保幂等初始化
         classPlanList.clear();
         Map<String, Object> c1 = new HashMap<>();
         c1.put("id", "foundation");
@@ -348,8 +625,33 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         classPlanList.add(c3);
     }
 
+    /**
+     * 初始化校园建筑与生活/教学/运动/安全设施导览点位
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 清空 {@code facilityList} 后，录入教学、生活、运动、安全四大功能区共 9 处核心校园点位及其在校园导览图上的坐标信息。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有初始化方法，无权限注解。</li>
+     *   <li>参数校验：无入参。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 先清空集合再写入以保障幂等重建；纯静态内存构造，无异常分支。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initPortalData()}。</li>
+     *   <li>内部依赖：多次调用 {@link #addFacility(String, String, String, String, String, List, String, int, int)}。</li>
+     *   <li>下游交互：写入内存列表 {@code facilityList}，无数据库交互。</li>
+     *   <li>返回流向：无返回值（{@code void}），数据供 {@link #getFacilities(String)} 过滤查询。</li>
+     * </ul></p>
+     */
     private void initFacilities()
     {
+        // 先清空再填充，避免重复初始化造成地图点位叠加
         facilityList.clear();
         addFacility("teaching", "教学楼", "教学", "独立复读楼层", "复读中心独立使用的教学楼层，教室、自习区与答疑室同层布置，减少往返。",
             Arrays.asList("标准教室 24 间", "每班 ≤ 40 人", "护眼灯光 · 新风系统"), "06:50 — 22:30", 42, 30);
@@ -379,6 +681,40 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
             Arrays.asList("人脸识别门禁", "监控全覆盖", "驻校医生 · 医务室"), "24 小时", 8, 40);
     }
 
+    /**
+     * 构造单个校园设施点位详情并追加至内存集合
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 封装设施标识、名称、所属功能区、特色标签、文字说明、硬件参数列表、开放时段与校园平面图坐标 {@code (x, y)} 后加入 {@code facilityList}。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有辅助方法，无权限注解。</li>
+     *   <li>参数校验：无注解校验，{@code x}/{@code y} 约定为前端校园手绘图百分比坐标（0~100）。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 坐标值原样透传给前端渲染定位，不做边界裁剪。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initFacilities()}。</li>
+     *   <li>内部依赖：仅使用 JDK {@link HashMap}。</li>
+     *   <li>下游交互：向内存列表 {@code facilityList} 追加点位对象，无数据库交互。</li>
+     *   <li>返回流向：无返回值（{@code void}）。</li>
+     * </ul></p>
+     *
+     * @param id    设施点位英文标识（如 {@code teaching}、{@code library}）
+     * @param name  设施展示名称（如 {@code 教学楼}、{@code 图书馆}）
+     * @param zone  所属功能区域（如 {@code 教学}、{@code 生活}、{@code 运动}、{@code 安全}）
+     * @param tag   一句话特色角标
+     * @param desc  设施详细介绍文案
+     * @param specs 核心配置参数条目列表
+     * @param hours 开放或作息时段说明
+     * @param x     校园导览图横向定位百分比（0~100）
+     * @param y     校园导览图纵向定位百分比（0~100）
+     */
     private void addFacility(String id, String name, String zone, String tag, String desc, List<String> specs, String hours, int x, int y)
     {
         Map<String, Object> f = new HashMap<>();
@@ -389,13 +725,39 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         f.put("desc", desc);
         f.put("specs", specs);
         f.put("hours", hours);
+        // x/y 对应官网校园手绘导览图的百分比锚点坐标（0~100）
         f.put("x", x);
         f.put("y", y);
         facilityList.add(f);
     }
 
+    /**
+     * 初始化招生及在校常见问答（FAQ）目录
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 清空 {@code faqList} 后，按「报名」「费用」「课程」「住宿」「管理」「心理」6 个类别录入 11 条高频咨询问答。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有初始化方法，无权限注解。</li>
+     *   <li>参数校验：无入参。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 每次执行先调用 {@code faqList.clear()} 确保幂等重建；纯内存赋值，无异常抛出。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initPortalData()}。</li>
+     *   <li>内部依赖：多次调用 {@link #addFaq(String, String, String)}。</li>
+     *   <li>下游交互：写入内存列表 {@code faqList}，无数据库交互。</li>
+     *   <li>返回流向：无返回值（{@code void}），数据供 {@link #getFaqs(String)} 过滤检索。</li>
+     * </ul></p>
+     */
     private void initFaqs()
     {
+        // 先清空再填充，保证幂等重建
         faqList.clear();
         addFaq("报名", "复读需要满足什么条件？", "面向参加过高考、希望再拼一年的应往届高三学生。我们会通过学情测评了解学生基础，据此提供分层编班建议。");
         addFaq("报名", "如何报名或预约到校参观？", "可通过网站「预约游园」或「预约咨询」提交联系方式，招生老师会尽快与您电话确认时间。");
@@ -410,15 +772,73 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         addFaq("心理", "孩子压力大怎么办？", "班主任、心理教师与专业机构组成三线支持体系，咨询全程保密，可匿名预约。");
     }
 
+    /**
+     * 构造单条常见问答条目并加入内存列表
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 以短键名 {@code c}（分类）、{@code q}（问题）、{@code a}（解答）封装 FAQ 键值对并追加至 {@code faqList}，
+     * 保持与前端 FAQ 折叠面板字段协议一致。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有辅助方法，无权限注解。</li>
+     *   <li>参数校验：无注解校验。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 键值直接写入 {@link HashMap}，无空值校验或异常抛出。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initFaqs()}。</li>
+     *   <li>内部依赖：JDK {@link HashMap}。</li>
+     *   <li>下游交互：写入内存列表 {@code faqList}，无数据库交互。</li>
+     *   <li>返回流向：无返回值（{@code void}）。</li>
+     * </ul></p>
+     *
+     * @param c 问答分类（如 {@code 报名}、{@code 费用}、{@code 课程}、{@code 住宿}、{@code 管理}、{@code 心理}）
+     * @param q 问题标题文本
+     * @param a 解答正文内容
+     */
     private void addFaq(String c, String q, String a)
     {
         Map<String, Object> item = new HashMap<>();
+        // 沿用前端组件约定的紧凑字段名 c/q/a（分类/问题/答案）
         item.put("c", c);
         item.put("q", q);
         item.put("a", a);
         faqList.add(item);
     }
 
+    /**
+     * 构建统计指标卡片数据结构
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 将数值文本 {@code n} 与指标说明 {@code label} 封装为前端统计卡片通用的双字段 {@link Map}。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有辅助方法，无权限注解。</li>
+     *   <li>参数校验：无注解校验。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 允许传入任意字符串（包括百分比、加号前缀等展示格式），不做格式解析。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initSiteData()}、{@link #addTeacher(String, String, String, String, String, String, List, String, String, int, String)}。</li>
+     *   <li>内部依赖：JDK {@link HashMap}。</li>
+     *   <li>下游交互：无数据库或外部交互。</li>
+     *   <li>返回流向：返回包含 {@code n} 与 {@code label} 的 {@link Map} 放入站点指标或教师成果数组。</li>
+     * </ul></p>
+     *
+     * @param n     指标主数值字符串（如 {@code 92.6%}、{@code +86}）
+     * @param label 指标描述文案
+     * @return 包含 {@code n} 和 {@code label} 的统计卡片 {@link Map}
+     */
     private Map<String, Object> buildStat(String n, String label)
     {
         Map<String, Object> m = new HashMap<>();
@@ -427,6 +847,35 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         return m;
     }
 
+    /**
+     * 构建办学特色理由数据结构
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 将特色标题 {@code t}、简介 {@code d} 与官网详情跳转路径 {@code to} 封装为结构化 {@link Map}。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有辅助方法，无权限注解。</li>
+     *   <li>参数校验：无注解校验。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 纯对象构造，无异常分支。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initSiteData()}。</li>
+     *   <li>内部依赖：JDK {@link HashMap}。</li>
+     *   <li>下游交互：无数据库交互。</li>
+     *   <li>返回流向：返回包含 {@code t}、{@code d}、{@code to} 的 {@link Map} 存入 {@code siteData.reasons}。</li>
+     * </ul></p>
+     *
+     * @param t  特色亮点标题
+     * @param d  特色详细说明
+     * @param to 官网前端路由跳转地址
+     * @return 包含 {@code t}、{@code d}、{@code to} 的办学特色 {@link Map}
+     */
     private Map<String, Object> buildReason(String t, String d, String to)
     {
         Map<String, Object> m = new HashMap<>();
@@ -436,6 +885,37 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         return m;
     }
 
+    /**
+     * 构建优秀复读学子提分案例数据结构
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 封装学生姓名、入学前成绩、复读后成绩、录取院校与个人感言，用于官网首页提分案例展示。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有辅助方法，无权限注解。</li>
+     *   <li>参数校验：无注解校验。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 直接存储原始分数 {@code from}/{@code to}，提分差值由前端展示层按需计算。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #initSiteData()}。</li>
+     *   <li>内部依赖：JDK {@link HashMap}。</li>
+     *   <li>下游交互：无数据库交互。</li>
+     *   <li>返回流向：返回学子案例 {@link Map} 存入 {@code siteData.successStories}。</li>
+     * </ul></p>
+     *
+     * @param name   学子脱敏姓名（如 {@code 陈同学}）
+     * @param from   复读前高考分数
+     * @param to     复读后高考分数
+     * @param school 最终录取院校与专业说明
+     * @param quote  学生备考感言引用
+     * @return 包含 {@code name}、{@code from}、{@code to}、{@code school}、{@code quote} 的案例 {@link Map}
+     */
     private Map<String, Object> buildStory(String name, int from, int to, String school, String quote)
     {
         Map<String, Object> m = new HashMap<>();
@@ -447,6 +927,34 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         return m;
     }
 
+    /**
+     * 构建教师从教履历时间轴节点数据结构
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 将履历时间区间 {@code y} 与经历描述 {@code t} 组装为双字段 {@link Map}。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务。</li>
+     *   <li>权限校验：私有辅助方法，无权限注解。</li>
+     *   <li>参数校验：无注解校验。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 纯对象封装，无异常分支。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #addTeacher(String, String, String, String, String, String, List, String, String, int, String)}。</li>
+     *   <li>内部依赖：JDK {@link HashMap}。</li>
+     *   <li>下游交互：无数据库交互。</li>
+     *   <li>返回流向：返回包含 {@code y}、{@code t} 的履历节点 {@link Map} 存入教师档案 {@code career} 列表。</li>
+     * </ul></p>
+     *
+     * @param y 时间段描述（如 {@code 1998–2010}、{@code 2020至今}）
+     * @param t 该阶段任职或教研经历说明
+     * @return 包含 {@code y} 和 {@code t} 的履历节点 {@link Map}
+     */
     private Map<String, Object> buildCareer(String y, String t)
     {
         Map<String, Object> m = new HashMap<>();
@@ -455,9 +963,43 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         return m;
     }
 
+    /**
+     * 获取官网站点基础配置与公信力统计数据
+     *
+     * <p><b>核心业务逻辑：</b>
+     * <ol>
+     *   <li>基于内存基线 {@code siteData} 创建浅拷贝 {@code copy}，避免后续动态覆盖污染共享快照；</li>
+     *   <li>若可选依赖 {@code configService} 已装配，依次读取系统参数 {@code portal.hotline}、{@code portal.address}、{@code portal.slogan}；</li>
+     *   <li>当对应参数非空时，覆盖 {@code copy} 中的 {@code hotlines}（包装为单元素列表）、{@code address} 与 {@code slogan}。</li>
+     * </ol></p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务（只读查询）。</li>
+     *   <li>权限校验：服务层无安全注解；由上游 {@code DoupiSchoolCmsController#getConfig()} 校验 {@code cms:config:list} 权限。</li>
+     *   <li>参数校验：无入参。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * <ul>
+     *   <li>返回顶层浅拷贝 {@link Map}，防止调用方误修改 {@code siteData} 顶层键值；</li>
+     *   <li>数据库或 Redis 查询发生任意 {@link Exception} 时被 {@code catch (Exception ignored)} 静默吞掉，自动降级返回内存基线配置，保障门户读取高可用。</li>
+     * </ul></p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@code DoupiSchoolCmsController#getConfig()}（{@code GET /cms/portal/config}）。</li>
+     *   <li>内部依赖：{@link ISysConfigService#selectConfigByKey(String)}、{@link StringUtils#isNotEmpty(String)}。</li>
+     *   <li>下游交互：{@code GET /cms/portal/config} → {@link #getSiteInfo()} → {@code SysConfigServiceImpl#selectConfigByKey} → {@code RedisCache} / {@code SysConfigMapper#selectConfig} → 数据表 {@code sys_config}（同时融合内存 {@code siteData}）。</li>
+     *   <li>返回流向：返回包含站点配置与公信力数据的 {@link Map} 至 {@code DoupiSchoolCmsController} 封装为 {@code AjaxResult} 响应。</li>
+     * </ul></p>
+     *
+     * @return 站点配置与公信力统计 {@link Map}（含 {@code siteName}、{@code hotlines}、{@code address}、{@code slogan}、{@code results}、{@code campusStats}、{@code reasons}、{@code successStories} 等字段）
+     */
     @Override
     public Map<String, Object> getSiteInfo()
     {
+        // 返回浅拷贝，避免后续按 sys_config 覆盖字段或外部修改影响内存共享基线 siteData
         Map<String, Object> copy = new HashMap<>(siteData);
         if (configService != null)
         {
@@ -466,6 +1008,7 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
                 String hotline = configService.selectConfigByKey("portal.hotline");
                 if (StringUtils.isNotEmpty(hotline))
                 {
+                    // 保持与初始结构 hotlines: List<String> 一致，将单条配置字符串包装为单元素列表
                     copy.put("hotlines", Collections.singletonList(hotline));
                 }
                 String address = configService.selectConfigByKey("portal.address");
@@ -481,15 +1024,49 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
             }
             catch (Exception ignored)
             {
+                // 配置中心或数据库异常时静默降级为内存默认站点信息，避免阻塞门户首页渲染
             }
         }
         return copy;
     }
 
+    /**
+     * 按多维度条件筛选教师名录列表
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 遍历内存教师列表 {@code teacherList}，对非空的 {@code group}（师资层级）、{@code category}（岗位类别）与 {@code subject}（任教学科）执行精确等值过滤后收集返回。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务（纯内存只读过滤）。</li>
+     *   <li>权限校验：服务层无注解；管理端由 {@code DoupiSchoolCmsController#getTeachers} 校验 {@code cms:teacher:list}，官网公开端由 {@code DoupiSchoolPublicController#getTeachers} 通过类级 {@code @Anonymous} 放行。</li>
+     *   <li>参数校验：无校验注解，三个过滤参数均允许为 {@code null} 或空串。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * <ul>
+     *   <li>任一入参为 {@code null} 或空串时跳过该维度过滤，等价于不限该条件；</li>
+     *   <li>使用传入参数调用 {@code equals(...)}（先判空再比较），避免教师档案字段缺失时触发空指针；无匹配时返回空列表 {@code []}。</li>
+     * </ul></p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@code DoupiSchoolCmsController#getTeachers}（{@code GET /cms/portal/teachers}）、{@code DoupiSchoolPublicController#getTeachers}（{@code GET /api/public/v1/teachers}）。</li>
+     *   <li>内部依赖：JDK Stream 过滤与 {@link Collectors#toList()}。</li>
+     *   <li>下游交互：读取内存集合 {@code teacherList}，不涉及 Mapper 与数据库表。</li>
+     *   <li>返回流向：返回匹配的教师卡片 {@code List<Map<String, Object>>} 给上下游控制器输出至前台或后台页面。</li>
+     * </ul></p>
+     *
+     * @param group    师资层级分组（可选，如 {@code principal}、{@code special}、{@code backbone}）
+     * @param category 岗位大类（可选，如 {@code management}、{@code faculty}）
+     * @param subject  任教学科（可选，如 {@code 语文}、{@code 数学}、{@code 化学}）
+     * @return 符合筛选条件的教师信息列表（无匹配项时返回空集合）
+     */
     @Override
     public List<Map<String, Object>> getTeachers(String group, String category, String subject)
     {
         return teacherList.stream().filter(t -> {
+            // 仅当筛选入参非空时才参与等值匹配，空串或 null 视为全选该维度
             if (group != null && !group.isEmpty() && !group.equals(t.get("group"))) return false;
             if (category != null && !category.isEmpty() && !category.equals(t.get("category"))) return false;
             if (subject != null && !subject.isEmpty() && !subject.equals(t.get("subject"))) return false;
@@ -497,6 +1074,36 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         }).collect(Collectors.toList());
     }
 
+    /**
+     * 根据教师标识或 URL slug 获取单个教师档案详情
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 在内存 {@code teacherList} 中顺序匹配 {@code id} 或 {@code slug} 等于传入标识的首条记录并返回。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务（纯内存只读查找）。</li>
+     *   <li>权限校验：服务层无注解；由 {@code DoupiSchoolPublicController#getTeacherDetail} 在 {@code @Anonymous} 下公开访问。</li>
+     *   <li>参数校验：无校验注解，要求调用方保证 {@code id} 非 {@code null}。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * <ul>
+     *   <li>未命中时返回 {@code null}，由上游 {@code DoupiSchoolPublicController#getTeacherDetail} 返回业务码 {@code 40401}；</li>
+     *   <li>注意此处直接调用 {@code id.equals(...)}，若外部直接传入 {@code id == null} 会抛出 {@link NullPointerException}（HTTP 路径参数由 Spring MVC 保证非空）。</li>
+     * </ul></p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@code DoupiSchoolPublicController#getTeacherDetail}（{@code GET /api/public/v1/teachers/{id}}）。</li>
+     *   <li>内部依赖：JDK Stream {@code filter} 与 {@code findFirst}。</li>
+     *   <li>下游交互：读取内存集合 {@code teacherList}，不涉及数据库表。</li>
+     *   <li>返回流向：返回教师档案 {@link Map}（或 {@code null}）至公开控制器渲染教师详情页或响应 40401。</li>
+     * </ul></p>
+     *
+     * @param id 教师主键 ID 或 URL {@code slug}（不可为 {@code null}）
+     * @return 教师档案详情 {@link Map}，未找到时返回 {@code null}
+     */
     @Override
     public Map<String, Object> getTeacherById(String id)
     {
@@ -506,6 +1113,45 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
             .orElse(null);
     }
 
+    /**
+     * 获取校园资讯与公告列表（优先动态公告表，降级静态资讯集）
+     *
+     * <p><b>核心业务逻辑：</b>
+     * <ol>
+     *   <li>若 {@code noticeService} 已装配，构造状态为 {@code "0"}（正常发布）的 {@link SysNotice} 查询 {@code sys_notice}；</li>
+     *   <li>将命中的公告逐条映射为门户统一文章结构：{@code noticeType="1"} 映射为「通知公告」（{@code notices}），其余映射为「高招资讯」（{@code updates}），并剥离正文 HTML 标签生成纯文本摘要 {@code summary}；</li>
+     *   <li>按传入的 {@code kind} 与 {@code category} 过滤动态结果；若动态结果非空则直接返回；</li>
+     *   <li>当 {@code noticeService} 缺失、数据库无数据、过滤后为空或发生异常时，回退对内存静态列表 {@code articleList} 按 {@code kind} 与 {@code category} 过滤并返回。</li>
+     * </ol></p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务（只读查询）。</li>
+     *   <li>权限校验：服务层无注解。</li>
+     *   <li>参数校验：无注解校验，所有入参均可为 {@code null}。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * <ul>
+     *   <li>{@code page} 与 {@code pageSize} 仅保留在接口实现签名中用于兼容历史调用，本方法当前未执行切片分页；</li>
+     *   <li>若动态公告创建时间 {@code createTime} 为 {@code null}，以当前时间 {@code new Date()} 兜底格式化日期；</li>
+     *   <li>查询 {@code noticeService} 出现任何 {@link Exception} 时静默捕获并回退至内存静态 {@code articleList}。</li>
+     * </ul></p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：实现 {@link IDoupiSchoolPortalService#getArticles}（注：{@code DoupiSchoolPublicController#getArticles} 已切换至 {@code PublicCmsService#articles}）。</li>
+     *   <li>内部依赖：{@link ISysNoticeService#selectNoticeList(SysNotice)}、{@link DateUtils#parseDateToStr(String, Date)}。</li>
+     *   <li>下游交互：{@link #getArticles} → {@code SysNoticeServiceImpl#selectNoticeList} → {@code SysNoticeMapper#selectNoticeList} → 数据表 {@code sys_notice}（降级时读取内存 {@code articleList}）。</li>
+     *   <li>返回流向：返回格式化后的资讯/公告条目列表（包含 {@code id}、{@code title}、{@code date}、{@code category}、{@code kind}、{@code summary}、{@code content} 等）。</li>
+     * </ul></p>
+     *
+     * @param kind     资讯栏目类型（可选，如 {@code notices}、{@code updates}、{@code gaokao}）
+     * @param category 资讯分类名称（可选，如 {@code 通知公告}、{@code 高招资讯}）
+     * @param page     预留分页页码（可选，当前未在内部执行内存分页）
+     * @param pageSize 预留每页条数（可选，当前未在内部执行内存分页）
+     * @return 符合条件的资讯/公告条目列表（无匹配时返回空集合）
+     */
     @Override
     public List<Map<String, Object>> getArticles(String kind, String category, Integer page, Integer pageSize)
     {
@@ -525,8 +1171,10 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
                         item.put("id", String.valueOf(n.getNoticeId()));
                         item.put("title", n.getNoticeTitle());
                         item.put("date", DateUtils.parseDateToStr("yyyy-MM-dd", n.getCreateTime() != null ? n.getCreateTime() : new Date()));
+                        // 若依系统公告类型 "1"=通知、"2"=公告，此处统一将 "1" 归为通知公告(notices)，其余归为高招资讯(updates)
                         item.put("category", "1".equals(n.getNoticeType()) ? "通知公告" : "高招资讯");
                         item.put("kind", "1".equals(n.getNoticeType()) ? "notices" : "updates");
+                        // 剔除富文本 HTML 标签，为列表页提供干净的纯文本摘要
                         item.put("summary", n.getNoticeContent() != null ? n.getNoticeContent().replaceAll("<[^>]*>", "").trim() : "");
                         item.put("content", n.getNoticeContent());
                         if (kind == null || kind.isEmpty() || kind.equals(item.get("kind")))
@@ -537,6 +1185,7 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
                             }
                         }
                     }
+                    // 仅当动态公告经筛选后仍有数据时优先返回；否则继续降级至静态预置文章，避免前端空白
                     if (!dynamicNotices.isEmpty())
                     {
                         return dynamicNotices;
@@ -545,6 +1194,7 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
             }
             catch (Exception ignored)
             {
+                // 动态公告表读取失败时静默降级至静态预置文章列表
             }
         }
         return articleList.stream().filter(a -> {
@@ -554,6 +1204,41 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         }).collect(Collectors.toList());
     }
 
+    /**
+     * 获取单篇校园资讯或公告正文详情
+     *
+     * <p><b>核心业务逻辑：</b>
+     * <ol>
+     *   <li>若 {@code noticeService} 可用，先尝试通过 {@link Long#parseLong(String)} 解析数字 ID 并查询系统公告详情；</li>
+     *   <li>查询命中则转换为门户详情字段结构（含去除 HTML 标签后的 {@code summary} 与完整 {@code content}）直接返回；</li>
+     *   <li>若 {@code id} 非数字（触发 {@link NumberFormatException}）、公告不存在或数据库查询异常，则降级在内存 {@code articleList} 中按 {@code id} 与可选 {@code kind} 查找匹配文章。</li>
+     * </ol></p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务（只读查询）。</li>
+     *   <li>权限校验：服务层无注解。</li>
+     *   <li>参数校验：无注解校验；要求 {@code id} 非 {@code null}。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * <ul>
+     *   <li>静态文章 ID 多为英文短链（如 {@code feedback-meeting}），执行 {@code Long.parseLong(id)} 会抛出 {@link NumberFormatException}，由 {@code catch (Exception ignored)} 捕获并自然落入静态列表检索；</li>
+     *   <li>注意静态检索分支使用 {@code id.equals(a.get("id"))}，若传入 {@code id == null} 在静态分支会抛出 {@link NullPointerException}；双通道均未命中时返回 {@code null}。</li>
+     * </ul></p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：实现 {@link IDoupiSchoolPortalService#getArticleDetail}（注：{@code DoupiSchoolPublicController#getArticleDetail} 已切换至 {@code PublicCmsService#article}）。</li>
+     *   <li>内部依赖：{@link Long#parseLong(String)}、{@link ISysNoticeService#selectNoticeById(Long)}、{@link DateUtils#parseDateToStr(String, Date)}。</li>
+     *   <li>下游交互：{@link #getArticleDetail} → {@code SysNoticeServiceImpl#selectNoticeById} → {@code SysNoticeMapper#selectNoticeById} → 数据表 {@code sys_notice}（降级时读取内存 {@code articleList}）。</li>
+     *   <li>返回流向：返回单篇资讯详情 {@link Map}（未命中返回 {@code null}）。</li>
+     * </ul></p>
+     *
+     * @param kind 栏目类型（可选；动态分支不校验该值，静态降级分支在非空时按该值联合匹配）
+     * @param id   资讯或公告主键标识（数字 ID 优先查系统公告表，非数字标识回退查静态文章集）
+     * @return 单篇资讯详情 {@link Map}，未找到时返回 {@code null}
+     */
     @Override
     public Map<String, Object> getArticleDetail(String kind, String id)
     {
@@ -561,6 +1246,7 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
         {
             try
             {
+                // 静态文章 ID 多为英文 slug（如 "national-day"），此处若抛 NumberFormatException 会被捕获并自然走静态列表兜底
                 Long noticeId = Long.parseLong(id);
                 SysNotice n = noticeService.selectNoticeById(noticeId);
                 if (n != null)
@@ -586,30 +1272,146 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
             .orElse(null);
     }
 
+    /**
+     * 获取复读中心招生班型与学位名额列表
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 直接返回应用启动阶段初始化完成的 {@code classPlanList}，展示基础夯实、强化提升、拔尖冲刺三档班型规格与名额概况。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务（纯内存只读返回）。</li>
+     *   <li>权限校验：服务层无注解；由 {@code DoupiSchoolPublicController#getClassPlans} 在 {@code @Anonymous} 下公开访问。</li>
+     *   <li>参数校验：无入参。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * 返回内部预置列表引用，正常情况下始终非 {@code null} 且包含 3 个班型元素；调用方不应直接修改返回的列表结构。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@code DoupiSchoolPublicController#getClassPlans()}（{@code GET /api/public/v1/class-plans}）。</li>
+     *   <li>内部依赖：无（直接返回成员变量 {@code classPlanList}）。</li>
+     *   <li>下游交互：读取内存集合 {@code classPlanList}，无数据库表交互。</li>
+     *   <li>返回流向：返回班型配置列表至公开控制器封装为 {@code AjaxResult} 响应前端。</li>
+     * </ul></p>
+     *
+     * @return 班型与招生名额配置列表
+     */
     @Override
     public List<Map<String, Object>> getClassPlans()
     {
         return classPlanList;
     }
 
+    /**
+     * 按校园功能区筛选校园建筑与设施点位列表
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 遍历内存 {@code facilityList}，当传入 {@code zone} 为非空且不为 {@code "全部"} 时按设施 {@code zone} 字段精确匹配过滤并返回结果列表。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务（纯内存只读过滤）。</li>
+     *   <li>权限校验：服务层无注解；管理端由 {@code DoupiSchoolCmsController#getFacilities} 校验 {@code cms:campus:list}，官网端由 {@code DoupiSchoolPublicController#getFacilities} 匿名放行。</li>
+     *   <li>参数校验：无注解校验，{@code zone} 允许为 {@code null} 或空串。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * {@code zone} 为 {@code null}、空字符串或字面量 {@code "全部"} 时不做区域限制，返回全部点位；无匹配区域时返回空列表 {@code []}。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@code DoupiSchoolCmsController#getFacilities}（{@code GET /cms/portal/facilities}）、{@code DoupiSchoolPublicController#getFacilities}（{@code GET /api/public/v1/facilities}）。</li>
+     *   <li>内部依赖：JDK Stream 过滤与 {@link Collectors#toList()}。</li>
+     *   <li>下游交互：读取内存集合 {@code facilityList}，无数据库交互。</li>
+     *   <li>返回流向：返回包含设施详情与平面图坐标的点位列表至控制器输出前端。</li>
+     * </ul></p>
+     *
+     * @param zone 校园功能区筛选条件（可选，如 {@code 教学}、{@code 生活}、{@code 运动}、{@code 安全}；传入 {@code null}、空串或 {@code "全部"} 返回全量）
+     * @return 符合区域条件的校园设施点位列表
+     */
     @Override
     public List<Map<String, Object>> getFacilities(String zone)
     {
         return facilityList.stream().filter(f -> {
+            // 前端默认“全部”标签与空值均视作无区域过滤条件
             if (zone != null && !zone.isEmpty() && !zone.equals("全部") && !zone.equals(f.get("zone"))) return false;
             return true;
         }).collect(Collectors.toList());
     }
 
+    /**
+     * 按问答类别筛选常见问答（FAQ）列表
+     *
+     * <p><b>核心业务逻辑：</b>
+     * 遍历内存 {@code faqList}，当传入 {@code category} 为非空且不为 {@code "全部"} 时按条目的 {@code c}（分类）字段等值过滤后返回。</p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：不涉及事务（纯内存只读过滤）。</li>
+     *   <li>权限校验：服务层无注解；管理端由 {@code DoupiSchoolCmsController#getFaqs} 校验 {@code cms:faq:list}，官网端由 {@code DoupiSchoolPublicController#getFaqs} 匿名放行。</li>
+     *   <li>参数校验：无注解校验，{@code category} 允许为 {@code null} 或空串。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * {@code category} 为 {@code null}、空串或 {@code "全部"} 时返回全量 FAQ；未匹配任何类别时返回空列表 {@code []}。</p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@code DoupiSchoolCmsController#getFaqs}（{@code GET /cms/portal/faqs}）、{@code DoupiSchoolPublicController#getFaqs}（{@code GET /api/public/v1/faqs}）。</li>
+     *   <li>内部依赖：JDK Stream 过滤与 {@link Collectors#toList()}。</li>
+     *   <li>下游交互：读取内存集合 {@code faqList}，无数据库交互。</li>
+     *   <li>返回流向：返回问答条目列表（每项含 {@code c}、{@code q}、{@code a}）至控制器返回给前后端界面。</li>
+     * </ul></p>
+     *
+     * @param category 问答分类筛选条件（可选，如 {@code 报名}、{@code 费用}、{@code 课程}；传入 {@code null}、空串或 {@code "全部"} 返回全量）
+     * @return 符合分类条件的常见问答列表
+     */
     @Override
     public List<Map<String, Object>> getFaqs(String category)
     {
         return faqList.stream().filter(f -> {
+            // 与设施筛选保持一致：空值或“全部”选项直接放行全量 FAQ
             if (category != null && !category.isEmpty() && !category.equals("全部") && !category.equals(f.get("c"))) return false;
             return true;
         }).collect(Collectors.toList());
     }
 
+    /**
+     * 更新官网站点配置并同步持久化关键 {@code portal.*} 系统参数
+     *
+     * <p><b>核心业务逻辑：</b>
+     * <ol>
+     *   <li>若入参 {@code data} 为 {@code null}，直接短路返回；</li>
+     *   <li>调用 {@code siteData.putAll(data)} 将传入键值对合并刷新至内存并发映射；</li>
+     *   <li>若 {@code configService} 可用，依次检查 {@code hotlines}、{@code address}、{@code slogan}、{@code subtitle} 是否存在于请求中，并调用 {@link #saveOrUpdateConfig(String, String, String)} 同步写入 {@code sys_config} 对应键（其中 {@code hotlines} 兼容 {@link List} 逗号拼接与单值转字符串）。</li>
+     * </ol></p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：未标注 {@code @Transactional}，内存更新先行生效，各 {@code portal.*} 配置由底层 {@code ISysConfigService} 分别执行落库与 Redis 缓存刷新。</li>
+     *   <li>权限校验：服务层无注解；由上游 {@code DoupiSchoolCmsController#updateConfig} 校验 {@code cms:config:edit} 权限并通过 {@code @Log} 记录操作日志。</li>
+     *   <li>参数校验：无 Bean Validation，允许局部字段更新。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * <ul>
+     *   <li>{@code data} 为 {@code null} 时安全返回不报错；注意若 {@code data} 内包含 {@code null} 值，{@link ConcurrentHashMap#putAll(Map)} 会抛出 {@link NullPointerException}；</li>
+     *   <li>持久化过程发生任意 {@link Exception} 时被捕获并静默忽略，内存 {@code siteData} 仍保持已合并的最新值；</li>
+     *   <li>注意 {@link #getSiteInfo()} 当前仅读取 {@code portal.hotline}、{@code portal.address}、{@code portal.slogan} 覆盖内存，{@code subtitle} 主要通过本方法直接更新内存 {@code siteData} 并备份落库 {@code portal.subtitle}。</li>
+     * </ul></p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@code DoupiSchoolCmsController#updateConfig(Map)}（{@code PUT /cms/portal/config}）。</li>
+     *   <li>内部依赖：内部私有方法 {@link #saveOrUpdateConfig(String, String, String)}。</li>
+     *   <li>下游交互：{@code PUT /cms/portal/config} → {@link #updateSiteInfo(Map)} → {@link #saveOrUpdateConfig} → {@code SysConfigServiceImpl#selectConfigByKey}/{@code updateConfig}/{@code insertConfig} → {@code RedisCache} / {@code SysConfigMapper} → 数据表 {@code sys_config}（并同步更新内存 {@code siteData}）。</li>
+     *   <li>返回流向：无返回值（{@code void}），变更结果反映在 {@code siteData} 与 {@code sys_config} 中。</li>
+     * </ul></p>
+     *
+     * @param data 待合并更新的配置键值对（支持 {@code hotlines}、{@code address}、{@code slogan}、{@code subtitle} 及其他站点展示字段）
+     */
     @Override
     @SuppressWarnings("unchecked")
     public void updateSiteInfo(Map<String, Object> data)
@@ -623,6 +1425,7 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
                 if (data.containsKey("hotlines"))
                 {
                     Object h = data.get("hotlines");
+                    // 兼容前端传数组与单字符串两种形式，持久化为逗号分隔文本
                     String val = h instanceof List ? String.join(",", (List<String>) h) : String.valueOf(h);
                     saveOrUpdateConfig("portal.hotline", "官网热线电话", val);
                 }
@@ -641,10 +1444,47 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
             }
             catch (Exception ignored)
             {
+                // 持久化异常不阻断内存配置更新，保证后台保存动作与当前节点内存态一致
             }
         }
     }
 
+    /**
+     * 新增或更新单条系统参数配置（写入 {@code sys_config} 表并同步缓存）
+     *
+     * <p><b>核心业务逻辑：</b>
+     * <ol>
+     *   <li>若 {@code configService} 未注入则直接返回；</li>
+     *   <li>先按 {@code key} 调用 {@link ISysConfigService#selectConfigByKey(String)} 查询现有配置值；</li>
+     *   <li>当返回值非 {@code null} 时构造 {@link com.doupi.system.domain.SysConfig} 调用 {@code updateConfig} 更新键值；否则设置配置名称、键、值及系统内置标记 {@code "Y"} 后调用 {@code insertConfig} 新增记录。</li>
+     * </ol></p>
+     *
+     * <p><b>事务 / 权限 / 参数校验标注：</b>
+     * <ul>
+     *   <li>事务：未标注 {@code @Transactional}，由底层 {@code ISysConfigService} 方法各自执行数据库写操作与 Redis 缓存更新。</li>
+     *   <li>权限校验：私有持久化辅助方法，无权限注解（由上游控制器 {@code PUT /cms/portal/config} 统一鉴权）。</li>
+     *   <li>参数校验：无注解校验。</li>
+     * </ul></p>
+     *
+     * <p><b>边界与异常处理：</b>
+     * <ul>
+     *   <li>{@code configService == null} 时直接空返回；</li>
+     *   <li>注：{@code SysConfigServiceImpl#selectConfigByKey} 在未命中记录时可能返回空串 {@code ""} 而非 {@code null}，此时 {@code existing != null} 为真会直接进入 {@code updateConfig} 分支；</li>
+     *   <li>数据库或缓存操作抛出的任何 {@link Exception} 均被静默捕获，不向外传播。</li>
+     * </ul></p>
+     *
+     * <p><b>【调用链路】</b>
+     * <ul>
+     *   <li>上游调用方：{@link #updateSiteInfo(Map)}。</li>
+     *   <li>内部依赖：{@link ISysConfigService#selectConfigByKey(String)}、{@link ISysConfigService#updateConfig(com.doupi.system.domain.SysConfig)}、{@link ISysConfigService#insertConfig(com.doupi.system.domain.SysConfig)}。</li>
+     *   <li>下游交互：{@link #saveOrUpdateConfig} → {@code SysConfigServiceImpl} → {@code SysConfigMapper#selectConfig}/{@code updateConfig}/{@code insertConfig}（及 {@code RedisCache}）→ 数据表 {@code sys_config}。</li>
+     *   <li>返回流向：无返回值（{@code void}），持久化结果写入 {@code sys_config} 表与系统参数缓存。</li>
+     * </ul></p>
+     *
+     * @param key   系统参数键名（如 {@code portal.hotline}、{@code portal.address}）
+     * @param name  参数中文名称（仅在走新增分支时写入 {@code configName}）
+     * @param value 参数值文本
+     */
     private void saveOrUpdateConfig(String key, String name, String value)
     {
         if (configService == null) return;
@@ -664,12 +1504,14 @@ public class DoupiSchoolPortalServiceImpl implements IDoupiSchoolPortalService
                 c.setConfigName(name);
                 c.setConfigKey(key);
                 c.setConfigValue(value);
+                // 标记为系统内置类型 "Y"，与若依 sys_config 规范保持一致
                 c.setConfigType("Y");
                 configService.insertConfig(c);
             }
         }
         catch (Exception ignored)
         {
+            // 吞掉持久化层异常，避免门户配置局部落库失败引发整接口报错
         }
     }
 }

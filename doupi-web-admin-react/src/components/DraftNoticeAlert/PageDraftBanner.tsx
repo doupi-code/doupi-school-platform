@@ -55,6 +55,9 @@ export const PageDraftBanner: React.FC<PageDraftBannerProps> = ({
   }, [pageKey]);
 
   useEffect(() => {
+    // 弹窗打开（横幅隐藏）时暂停监听与扫描 localStorage，避免表单输入时后台反复解析缓存造成卡顿
+    if (hidden) return;
+    refreshDrafts();
     const handleDraftChange = (event: Event) => {
       const detail = (event as CustomEvent<{ pageKey?: string }>).detail;
       if (!detail?.pageKey || detail.pageKey === pageKey) {
@@ -68,7 +71,7 @@ export const PageDraftBanner: React.FC<PageDraftBannerProps> = ({
       window.removeEventListener(DRAFT_CHANGE_EVENT, handleDraftChange);
       window.removeEventListener('storage', handleStorage);
     };
-  }, [pageKey, refreshDrafts]);
+  }, [pageKey, hidden, refreshDrafts]);
 
   if (hidden || drafts.length === 0) return null;
 

@@ -57,19 +57,19 @@ export const FormDraftUtil = {
   },
 
   /**
-   * 保存本地暂存
+   * 保存本地暂存（返回写入后的暂存对象，避免调用方立即再次读取并反序列化 localStorage）
    */
-  saveDraft: (
+  saveDraft: <T = any>(
     pageKey: string,
     recordId: string | number | null | undefined,
-    formValues: any,
+    formValues: T,
     extraData?: any,
     recordLabel?: string
-  ): void => {
+  ): DraftData<T> | null => {
     try {
       const key = FormDraftUtil.getKey(pageKey, recordId);
       const now = new Date();
-      const draft: DraftData = {
+      const draft: DraftData<T> = {
         formValues,
         extraData,
         recordLabel: recordLabel?.trim() || undefined,
@@ -78,8 +78,10 @@ export const FormDraftUtil = {
       };
       localStorage.setItem(key, JSON.stringify(draft));
       emitDraftChanged(pageKey);
+      return draft;
     } catch (e) {
       console.warn('[FormDraft] 保存暂存失败:', e);
+      return null;
     }
   },
 

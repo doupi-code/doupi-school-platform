@@ -718,302 +718,1445 @@ public class WechatStructuredParseRequest implements Serializable
          */
         private Boolean attachmentMissing;
 
+        /**
+         * 获取微信本地消息 ID（localId）。
+         *
+         * <p>核心逻辑：读取原始本地消息标识，供解析器与 {@link #serverId} 或时间戳组合构建跨导入批次不变的稳定消息 ID。</p>
+         * <p>事务/权限/校验：DTO 访问器不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或空白串时，{@code buildStableMessageId} 依次回退至 {@code serverId} 或 {@code "idx-" + (fallbackIndex + 1)}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#buildStableMessageId}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：组合后的 {@code rawMessageId} 流入 {@code SourceMessage}/{@code PrintTaskItem}，
+         *       最终在 {@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue} 中与 {@code edu_print_record.source_message_id} 比对防重</li>
+         *   <li>返回流向：返回至 {@code buildStableMessageId} 作为 {@code baseId} 首选来源</li>
+         * </ul>
+         * </p>
+         *
+         * @return 本地消息 ID 字符串，未设置时返回 {@code null}
+         */
         public String getId()
         {
             return id;
         }
 
+        /**
+         * 设置微信本地消息 ID（localId）。
+         *
+         * <p>核心逻辑：写入消息的本地 ID。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}，跨分片允许存在重复 localId（下游会结合 {@code serverId} 或时间消歧）。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getId()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param id 微信本地消息 ID，允许为 {@code null}
+         */
         public void setId(String id)
         {
             this.id = id;
         }
 
+        /**
+         * 获取微信服务端全局消息 ID（MsgSvrID）。
+         *
+         * <p>核心逻辑：读取微信服务端唯一消息 ID，作为生成跨日期/跨分片稳定消息标识的最高优先级消歧因子。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null}、空串或 {@code "0"} 时，下游将其视为无效服务端 ID 并降级使用时间戳/时间文本拼接。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#buildStableMessageId}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：参与生成 {@code sourceMessageId}，间接用于 {@code EduPrintRecordMapper#selectEduPrintRecordList} 查询 {@code edu_print_record} 后的内存匹配</li>
+         *   <li>返回流向：返回至 {@code buildStableMessageId} 拼装稳定消息标识</li>
+         * </ul>
+         * </p>
+         *
+         * @return 微信服务端消息 ID，未设置时返回 {@code null}
+         */
         public String getServerId()
         {
             return serverId;
         }
 
+        /**
+         * 设置微信服务端全局消息 ID（MsgSvrID）。
+         *
+         * <p>核心逻辑：写入服务端全局唯一消息 ID。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null} 或 {@code "0"}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getServerId()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param serverId 微信服务端消息 ID，允许为 {@code null}
+         */
         public void setServerId(String serverId)
         {
             this.serverId = serverId;
         }
 
+        /**
+         * 获取消息级会话唯一标识。
+         *
+         * <p>核心逻辑：在扁平化消息列表输入模式下，提供单条消息所属的会话 ID 用于自动归组。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或空白串时，{@code normalizeConversations} 回退读取 {@link #getExportConversationId()}，均为空则归入 {@code "default-conv"}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#normalizeConversations}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：写入归组后的 {@link ConversationItem#setConversationId(String)}，后续用于 {@code edu_print_record.source_conversation_id} 防重查询</li>
+         *   <li>返回流向：作为扁平消息归组 Map 的分组键</li>
+         * </ul>
+         * </p>
+         *
+         * @return 消息归属的会话唯一标识，未设置时返回 {@code null}
+         */
         public String getConversationId()
         {
             return conversationId;
         }
 
+        /**
+         * 设置消息级会话唯一标识。
+         *
+         * <p>核心逻辑：写入单条消息归属的会话 ID（主要在扁平消息传输模式下使用）。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getConversationId()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param conversationId 消息归属会话 ID，允许为 {@code null}
+         */
         public void setConversationId(String conversationId)
         {
             this.conversationId = conversationId;
         }
 
+        /**
+         * 获取微信导出工具原始会话标识（兼容字段）。
+         *
+         * <p>核心逻辑：当 {@link #conversationId} 为空时，作为扁平消息归组的次优会话 ID 来源。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 时继续回退为 {@code "default-conv"}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#normalizeConversations}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：归组后写入 {@link ConversationItem#setConversationId(String)} 并流向 {@code edu_print_record.source_conversation_id} 防重逻辑</li>
+         *   <li>返回流向：作为 {@code firstNonBlank} 的第二候选会话 ID</li>
+         * </ul>
+         * </p>
+         *
+         * @return 导出工具原始会话 ID，未设置时返回 {@code null}
+         */
         public String getExportConversationId()
         {
             return exportConversationId;
         }
 
+        /**
+         * 设置微信导出工具原始会话标识（兼容字段）。
+         *
+         * <p>核心逻辑：写入导出工具原始会话 ID。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getExportConversationId()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param exportConversationId 导出工具原始会话 ID，允许为 {@code null}
+         */
         public void setExportConversationId(String exportConversationId)
         {
             this.exportConversationId = exportConversationId;
         }
 
+        /**
+         * 获取消息级会话展示名称。
+         *
+         * <p>核心逻辑：在扁平消息归组时，优先作为新建 {@link ConversationItem} 的展示名称。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；为空时依次回退至 {@link #exportConversationName}、{@link #senderName}、{@link #name} 与会话 ID。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#normalizeConversations}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：写入归组会话的 {@code conversationName}，进而参与 {@code EduOcrServiceImpl#matchTeachersForTasks} 匹配 {@code sys_user} 教师档案</li>
+         *   <li>返回流向：作为扁平归组会话名称的首选候选值</li>
+         * </ul>
+         * </p>
+         *
+         * @return 会话展示名称，未设置时返回 {@code null}
+         */
         public String getConversationName()
         {
             return conversationName;
         }
 
+        /**
+         * 设置消息级会话展示名称。
+         *
+         * <p>核心逻辑：写入单条消息携带的会话展示名称。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getConversationName()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param conversationName 会话展示名称，允许为 {@code null}
+         */
         public void setConversationName(String conversationName)
         {
             this.conversationName = conversationName;
         }
 
+        /**
+         * 获取微信导出工具原始会话名称（兼容字段）。
+         *
+         * <p>核心逻辑：在扁平消息归组且 {@link #conversationName} 为空时，作为次优会话展示名称。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；为空时继续回退至发送人姓名或会话 ID。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#normalizeConversations}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：写入归组会话名称并参与后续教师档案匹配</li>
+         *   <li>返回流向：作为 {@code firstNonBlank} 的第二候选会话名</li>
+         * </ul>
+         * </p>
+         *
+         * @return 导出工具原始会话名称，未设置时返回 {@code null}
+         */
         public String getExportConversationName()
         {
             return exportConversationName;
         }
 
+        /**
+         * 设置微信导出工具原始会话名称（兼容字段）。
+         *
+         * <p>核心逻辑：写入导出工具原始会话名称。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getExportConversationName()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param exportConversationName 导出工具原始会话名称，允许为 {@code null}
+         */
         public void setExportConversationName(String exportConversationName)
         {
             this.exportConversationName = exportConversationName;
         }
 
+        /**
+         * 获取单条消息所在的导出相对目录路径。
+         *
+         * <p>核心逻辑：提供消息级目录覆写值；解析文件消息附件相对路径及扁平消息归组时均会读取本字段。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或空白串时，解析器回退使用所属 {@link ConversationItem#getFolder()}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       及 {@code WechatExportStructuredParser#normalizeConversations}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；与 {@code exportMediaUrl} 拼接生成 {@code SourceMessage.attachmentRelativePath}</li>
+         *   <li>返回流向：流向 {@code msgFolder} 局部变量及归组后会话的 {@code folder} 属性</li>
+         * </ul>
+         * </p>
+         *
+         * @return 消息所在相对目录路径，未设置时返回 {@code null}
+         */
         public String getFolder()
         {
             return folder;
         }
 
+        /**
+         * 设置单条消息所在的导出相对目录路径。
+         *
+         * <p>核心逻辑：写入单条消息级别的导出目录路径。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}，斜杠方向由下游 {@code normalizePath} 统一标准化。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getFolder()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param folder 导出相对目录路径，允许为 {@code null}
+         */
         public void setFolder(String folder)
         {
             this.folder = folder;
         }
 
+        /**
+         * 获取消息发送人显示名称（首选字段）。
+         *
+         * <p>核心逻辑：读取发送人姓名，用于填充 {@code SourceMessage.sender}、拼接聊天文本上下文以及匹配系统内教师档案。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；为空时回退至 {@link #getName()}；若非经办人但值为 {@code "我"} 且会话不是“文件传输助手”，解析器会自动修正为会话名。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       及 {@code WechatExportStructuredParser#normalizeConversations}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：经 {@code SourceMessage.sender} 传递至 {@code PrintTaskItem.sender}，由 {@code EduOcrServiceImpl#matchTeachersForTasks}
+         *       对照 {@code EduTeacherMapper#selectEduTeacherList}（{@code sys_user}）执行唯一教师匹配</li>
+         *   <li>返回流向：返回至解析器确定发送人名称及扁平归组兜底会话名</li>
+         * </ul>
+         * </p>
+         *
+         * @return 发送人显示名称，未设置时返回 {@code null}
+         */
         public String getSenderName()
         {
             return senderName;
         }
 
+        /**
+         * 设置消息发送人显示名称（首选字段）。
+         *
+         * <p>核心逻辑：写入消息发送人名称。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getSenderName()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param senderName 发送人显示名称，允许为 {@code null}
+         */
         public void setSenderName(String senderName)
         {
             this.senderName = senderName;
         }
 
+        /**
+         * 获取发送人名称兼容字段。
+         *
+         * <p>核心逻辑：当 {@link #senderName} 为空时，作为兼容微信导出 JSON {@code name} 字段的发送人姓名来源。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；与 {@code senderName} 均为空时，解析器根据是否经办人回退为 {@code "我"} 或会话名。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       及 {@code WechatExportStructuredParser#normalizeConversations}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：写入 {@code SourceMessage.sender} 并参与后续教师档案匹配</li>
+         *   <li>返回流向：作为发送人解析与扁平会话名回退链路的候选值</li>
+         * </ul>
+         * </p>
+         *
+         * @return 兼容格式的发送人名称，未设置时返回 {@code null}
+         */
         public String getName()
         {
             return name;
         }
 
+        /**
+         * 设置发送人名称兼容字段。
+         *
+         * <p>核心逻辑：写入微信导出格式中的 {@code name} 发送人属性。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getName()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param name 兼容格式的发送人名称，允许为 {@code null}
+         */
         public void setName(String name)
         {
             this.name = name;
         }
 
+        /**
+         * 获取消息发送方向/角色标识兼容字段。
+         *
+         * <p>核心逻辑：辅助判断当前消息是否由文印经办人（“我”）发送，并用于检测会话内是否存在对方发送的消息。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；仅当值为 {@code "assistant"}（忽略大小写）时触发经办人判定，{@code null} 或其他值均安全视为非经办人标记。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       及 {@code WechatExportStructuredParser#isOperatorMessage}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；决定消息类型归为 {@code "operator"}（经办人回复）还是 {@code "text"}（客户需求）</li>
+         *   <li>返回流向：流向 {@code hasNonSenderMessages} 与 {@code isOperatorMessage} 判定分支</li>
+         * </ul>
+         * </p>
+         *
+         * @return 发送方向/角色标识（如 {@code "assistant"}），未设置时返回 {@code null}
+         */
         public String getFrom()
         {
             return from;
         }
 
+        /**
+         * 设置消息发送方向/角色标识兼容字段。
+         *
+         * <p>核心逻辑：写入消息发送方向标识。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getFrom()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param from 发送方向/角色标识，允许为 {@code null}
+         */
         public void setFrom(String from)
         {
             this.from = from;
         }
 
+        /**
+         * 获取是否由导出账号本人（经办人“我”）发送的标记。
+         *
+         * <p>核心逻辑：判断消息是否由本人发出，从而区分普通联系人会话中“经办人回复文字”（不抽取为打印任务）与“文件传输助手”自发自收场景。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；下游一律使用 {@code Boolean.TRUE.equals(...)} 安全判真，{@code null} 等效于 {@code false}，避免自动拆箱空指针。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       及 {@code WechatExportStructuredParser#isOperatorMessage}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；影响 {@code SourceMessage.type}（{@code "operator"} 或 {@code "text"}）及发送人兜底名称</li>
+         *   <li>返回流向：流向 {@code hasNonSenderMessages} 与 {@code isOperatorMessage} 判断逻辑</li>
+         * </ul>
+         * </p>
+         *
+         * @return {@code true} 表示本人发送，{@code false} 或 {@code null} 表示非本人发送或未标记
+         */
         public Boolean getIsSender()
         {
             return isSender;
         }
 
+        /**
+         * 设置是否由导出账号本人（经办人“我”）发送的标记。
+         *
+         * <p>核心逻辑：写入消息是否为本人发送的布尔标记。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getIsSender()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param isSender 是否本人发送，允许为 {@code null}
+         */
         public void setIsSender(Boolean isSender)
         {
             this.isSender = isSender;
         }
 
+        /**
+         * 获取微信消息类型标识。
+         *
+         * <p>核心逻辑：返回消息原始类型，驱动解析器分发至文件、引用、经办人回复、纯文本或上下文（context）五类处理分支。</p>
+         * <p>事务/权限/校验：DTO 访问器不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或空白串时，{@code isPlainTextType} 将其按普通文本消息处理。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       及 {@code WechatExportStructuredParser#isOperatorMessage}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；决定 {@code SourceMessage.type} 并影响 {@code ChatPrefillParser} 是否为该消息生成待打印候选任务</li>
+         *   <li>返回流向：返回至 {@code isFileType}/{@code isQuoteType}/{@code isPlainTextType}/{@code isOperatorMessage} 类型判定方法</li>
+         * </ul>
+         * </p>
+         *
+         * @return 原始消息类型（如 {@code "文件"}、{@code "普通文本"}、{@code "引用消息"}、{@code "operator"}），未设置时返回 {@code null}
+         */
         public String getType()
         {
             return type;
         }
 
+        /**
+         * 设置微信消息类型标识。
+         *
+         * <p>核心逻辑：写入消息的原始类型标识。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}（等效于普通文本）。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getType()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param type 消息类型标识，允许为 {@code null}
+         */
         public void setType(String type)
         {
             this.type = type;
         }
 
+        /**
+         * 获取消息发送时间戳（秒级或毫秒级）。
+         *
+         * <p>核心逻辑：提供优先时间戳，用于日期筛选、会话内按时间升序稳定排序、时间格式化及无有效 {@code serverId} 时的稳定消息 ID 生成。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或非正数时，{@code resolveEpochSeconds} 回退读取 {@link #getCreateTime()} 与日期文本；大于 {@code 10_000_000_000L} 时自动按毫秒除以 1000 转为秒。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#resolveEpochSeconds}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；推导出的秒级时间戳用于消息排序及拼接 {@code rawMessageId}</li>
+         *   <li>返回流向：返回至 {@code resolveEpochSeconds} 换算为 {@code epochSec}</li>
+         * </ul>
+         * </p>
+         *
+         * @return 秒级或毫秒级时间戳，未设置时返回 {@code null}
+         */
         public Long getTimestamp()
         {
             return timestamp;
         }
 
+        /**
+         * 设置消息发送时间戳（秒级或毫秒级）。
+         *
+         * <p>核心逻辑：写入消息发送时间戳。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}，兼容 10 位秒与 13 位毫秒两种数值单位。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getTimestamp()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param timestamp 发送时间戳（秒或毫秒），允许为 {@code null}
+         */
         public void setTimestamp(Long timestamp)
         {
             this.timestamp = timestamp;
         }
 
+        /**
+         * 获取消息创建时间戳兼容字段（秒级或毫秒级）。
+         *
+         * <p>核心逻辑：当 {@link #timestamp} 为空时，作为兼容导出格式 {@code createTime} 的备选时间戳。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或非正数时，下游继续尝试从 {@link #datetime}/{@link #timeStr} 正则解析时间戳。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#resolveEpochSeconds}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互</li>
+         *   <li>返回流向：返回至 {@code resolveEpochSeconds} 作为 {@code timestamp} 的回退值</li>
+         * </ul>
+         * </p>
+         *
+         * @return 创建时间戳（秒或毫秒），未设置时返回 {@code null}
+         */
         public Long getCreateTime()
         {
             return createTime;
         }
 
+        /**
+         * 设置消息创建时间戳兼容字段（秒级或毫秒级）。
+         *
+         * <p>核心逻辑：写入消息创建时间戳。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getCreateTime()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param createTime 创建时间戳（秒或毫秒），允许为 {@code null}
+         */
         public void setCreateTime(Long createTime)
         {
             this.createTime = createTime;
         }
 
+        /**
+         * 获取消息格式化日期时间字符串。
+         *
+         * <p>核心逻辑：读取原始日期时间文本，用于规范化为 {@code yyyy-MM-dd HH:mm:ss} 展示、无数值时间戳时反推秒级时间戳，以及在缺失服务端 ID 与时间戳时参与稳定消息 ID 拼接。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或非法日期格式时，下游捕获解析异常并安全降级至 {@link #getTimeStr()} 或 {@code epochSec}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code resolveEpochSeconds} / {@code resolveFormattedTime} / {@code buildStableMessageId}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；格式化后写入 {@code SourceMessage.time} 并拼入聊天全文</li>
+         *   <li>返回流向：流向时间解析、格式化展示与稳定消息 ID 生成逻辑</li>
+         * </ul>
+         * </p>
+         *
+         * @return 格式化日期时间字符串（如 {@code "2026/10/01 09:00:00"}），未设置时返回 {@code null}
+         */
         public String getDatetime()
         {
             return datetime;
         }
 
+        /**
+         * 设置消息格式化日期时间字符串。
+         *
+         * <p>核心逻辑：写入消息的日期时间字符串。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}，支持 {@code -}、{@code /}、{@code .} 及中文年月日分隔符。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getDatetime()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param datetime 日期时间字符串，允许为 {@code null}
+         */
         public void setDatetime(String datetime)
         {
             this.datetime = datetime;
         }
 
+        /**
+         * 获取消息时间文本兼容字段。
+         *
+         * <p>核心逻辑：当 {@link #datetime} 为空时，作为次优时间字符串用于时间展示、时间戳推算及稳定消息 ID 兜底拼接。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；为空或格式不可识别时，下游安全回退至时间戳格式化或 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code resolveEpochSeconds} / {@code resolveFormattedTime} / {@code buildStableMessageId}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互</li>
+         *   <li>返回流向：作为 {@code datetime} 的回退时间文本参与时间解析与消息标识生成</li>
+         * </ul>
+         * </p>
+         *
+         * @return 兼容格式的时间文本，未设置时返回 {@code null}
+         */
         public String getTimeStr()
         {
             return timeStr;
         }
 
+        /**
+         * 设置消息时间文本兼容字段。
+         *
+         * <p>核心逻辑：写入兼容格式的消息时间字符串。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getTimeStr()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param timeStr 兼容格式的时间字符串，允许为 {@code null}
+         */
         public void setTimeStr(String timeStr)
         {
             this.timeStr = timeStr;
         }
 
+        /**
+         * 获取消息正文文本内容。
+         *
+         * <p>核心逻辑：读取文本、引用或经办人回复消息的正文，并在文件消息缺失标题时作为文件名第三顺位兜底。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 时下游统一做判空并转为空串、{@code "[" + rawType + "]"} 或 {@code "未命名文件"}，防止空指针。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       / {@code resolveFileTitle} / {@code resolveQuoteText}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：写入 {@code SourceMessage.text} 并送入 {@code ChatPrefillParser#parse} 抽取印刷份数、单双面、纸张等字段</li>
+         *   <li>返回流向：流向消息规范化正文与会话合并文本 {@code convRawText}</li>
+         * </ul>
+         * </p>
+         *
+         * @return 消息正文内容，未设置时返回 {@code null}
+         */
         public String getContent()
         {
             return content;
         }
 
+        /**
+         * 设置消息正文文本内容。
+         *
+         * <p>核心逻辑：写入消息正文文本。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null} 或含首尾空白（解析器会自动 {@code trim()}）。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getContent()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param content 消息正文文本，允许为 {@code null}
+         */
         public void setContent(String content)
         {
             this.content = content;
         }
 
+        /**
+         * 获取复合消息的结构化载荷对象（{@link ContentData}）。
+         *
+         * <p>核心逻辑：返回文件消息或引用消息的嵌套结构化内容，供解析器提取原始文件名（{@code title}）或引用回复正文（{@code content}/{@code title}）。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；普通纯文本消息通常为 {@code null}，下游 {@code resolveFileTitle} 与 {@code resolveQuoteText} 均先判空再访问子属性。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code resolveFileTitle} / {@code resolveQuoteText}</li>
+         *   <li>内部依赖：关联内部类 {@link ContentData}</li>
+         *   <li>下游交互：无直接库表交互；提取的文件名或引用文本写入 {@code SourceMessage} 参与打印需求抽取</li>
+         *   <li>返回流向：返回至 {@code resolveFileTitle} 与 {@code resolveQuoteText} 读取子字段</li>
+         * </ul>
+         * </p>
+         *
+         * @return 复合消息结构化载荷 {@link ContentData}，纯文本消息或未提供时为 {@code null}
+         */
         public ContentData getContentData()
         {
             return contentData;
         }
 
+        /**
+         * 设置复合消息的结构化载荷对象（{@link ContentData}）。
+         *
+         * <p>核心逻辑：写入文件/引用类消息的嵌套载荷。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：关联内部类 {@link ContentData}</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getContentData()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param contentData 复合消息结构化载荷，允许为 {@code null}
+         */
         public void setContentData(ContentData contentData)
         {
             this.contentData = contentData;
         }
 
+        /**
+         * 获取文件类消息的显式原文件名。
+         *
+         * <p>核心逻辑：在解析文件消息时作为第一优先级文件名来源；在引用消息中当正文、{@code quoteContent} 与 {@code contentData} 均为空时作为最终兜底文本。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或空白串时，{@code resolveFileTitle} 自动回退至 {@code contentData.title} 与 {@code content}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code resolveFileTitle} / {@code resolveQuoteText}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：提取的文件名写入 {@code SourceMessage.fileName} 与 {@code PrintTaskItem.printName}，
+         *       后续由 {@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue} 用于按材料名称查询 {@code edu_print_record} 排查疑似重复</li>
+         *   <li>返回流向：返回至 {@code resolveFileTitle}/{@code resolveQuoteText} 决定文件名与消息展示文本</li>
+         * </ul>
+         * </p>
+         *
+         * @return 文件原始标题/文件名，未设置时返回 {@code null}
+         */
         public String getFileTitle()
         {
             return fileTitle;
         }
 
+        /**
+         * 设置文件类消息的显式原文件名。
+         *
+         * <p>核心逻辑：写入文件类消息的原始文件名。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getFileTitle()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param fileTitle 文件原始标题/文件名，允许为 {@code null}
+         */
         public void setFileTitle(String fileTitle)
         {
             this.fileTitle = fileTitle;
         }
 
+        /**
+         * 获取引用消息的兼容正文内容。
+         *
+         * <p>核心逻辑：当引用消息的 {@link #content} 为空时，作为第二顺位正文来源提取打印要求文本。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；为空时继续回退读取 {@code contentData.content}、{@code contentData.title} 与 {@link #fileTitle}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#resolveQuoteText}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；提取结果写入 {@code SourceMessage.text} 并参与 {@code ChatPrefillParser} 意图解析</li>
+         *   <li>返回流向：返回至 {@code resolveQuoteText} 作为引用消息文本候选</li>
+         * </ul>
+         * </p>
+         *
+         * @return 引用消息正文兼容字段，未设置时返回 {@code null}
+         */
         public String getQuoteContent()
         {
             return quoteContent;
         }
 
+        /**
+         * 设置引用消息的兼容正文内容。
+         *
+         * <p>核心逻辑：写入引用消息的备选正文内容。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getQuoteContent()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param quoteContent 引用消息正文内容，允许为 {@code null}
+         */
         public void setQuoteContent(String quoteContent)
         {
             this.quoteContent = quoteContent;
         }
 
+        /**
+         * 获取导出目录内媒体附件的相对 URL 路径。
+         *
+         * <p>核心逻辑：提供文件消息在会话导出子目录中的物理附件位置，用于拼接导出根目录附件路径、判断附件是否缺失，以及在同时间戳消息 ID 冲突时作为唯一消歧标识。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；文件消息中本字段为 {@code null} 或空白时，解析器会将 {@code SourceMessage.attachmentMissing} 标记为 {@code true}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       及 {@code WechatExportStructuredParser#buildStableMessageId}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；写入 {@code SourceMessage.exportMediaUrl} 并参与计算 {@code attachmentRelativePath} 与 {@code attachmentMissing}</li>
+         *   <li>返回流向：流向解析结果中的文件消息属性及冲突消息 ID 消歧后缀</li>
+         * </ul>
+         * </p>
+         *
+         * @return 导出媒体相对路径（如 {@code "files/chem_day1.pdf"}），未设置时返回 {@code null}
+         */
         public String getExportMediaUrl()
         {
             return exportMediaUrl;
         }
 
+        /**
+         * 设置导出目录内媒体附件的相对 URL 路径。
+         *
+         * <p>核心逻辑：写入媒体附件在导出会话目录中的相对路径。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null} 或包含反斜杠（解析器通过 {@code normalizePath} 统一标准化为正斜杠）。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getExportMediaUrl()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param exportMediaUrl 导出媒体相对路径，允许为 {@code null}
+         */
         public void setExportMediaUrl(String exportMediaUrl)
         {
             this.exportMediaUrl = exportMediaUrl;
         }
 
+        /**
+         * 获取相对于导出根目录的完整附件相对路径。
+         *
+         * <p>核心逻辑：优先返回前端已预计算好的完整附件相对路径；若为空，解析器将基于 {@code folder} 与 {@code exportMediaUrl} 自动拼接补齐。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或空白串时触发自动拼接兜底，二者均为空则保持为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；透传至 {@code SourceMessage.attachmentRelativePath} 与 {@code PrintTaskItem.attachmentRelativePath}，供前端按路径读取本地导出文件并上传至学校服务器</li>
+         *   <li>返回流向：直接返回至解析器设置 {@code SourceMessage.attachmentRelativePath}</li>
+         * </ul>
+         * </p>
+         *
+         * @return 相对于导出根目录的附件路径，未设置时返回 {@code null}
+         */
         public String getAttachmentRelativePath()
         {
             return attachmentRelativePath;
         }
 
+        /**
+         * 设置相对于导出根目录的完整附件相对路径。
+         *
+         * <p>核心逻辑：写入预计算的导出根目录级附件相对路径。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getAttachmentRelativePath()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param attachmentRelativePath 完整附件相对路径，允许为 {@code null}
+         */
         public void setAttachmentRelativePath(String attachmentRelativePath)
         {
             this.attachmentRelativePath = attachmentRelativePath;
         }
 
+        /**
+         * 获取导出阶段媒体附件读取或复制失败的错误描述。
+         *
+         * <p>核心逻辑：读取导出工具或前端扫描本地目录时记录的附件异常信息，用于前端预警并触发附件缺失判定。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回非空白字符串时，解析器自动将对应 {@code SourceMessage.attachmentMissing} 置为 {@code true}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；透传至 {@code SourceMessage.exportMediaError} 并在候选任务缺失附件时供前端提示</li>
+         *   <li>返回流向：流向 {@code SourceMessage.exportMediaError} 及 {@code missing} 布尔判定</li>
+         * </ul>
+         * </p>
+         *
+         * @return 附件导出错误信息，无错误时返回 {@code null}
+         */
         public String getExportMediaError()
         {
             return exportMediaError;
         }
 
+        /**
+         * 设置导出阶段媒体附件读取或复制失败的错误描述。
+         *
+         * <p>核心逻辑：写入导出附件失败原因。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getExportMediaError()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param exportMediaError 附件导出错误信息，允许为 {@code null}
+         */
         public void setExportMediaError(String exportMediaError)
         {
             this.exportMediaError = exportMediaError;
         }
 
+        /**
+         * 获取附件是否缺失的显式布尔标记。
+         *
+         * <p>核心逻辑：返回调用方已知的本地附件缺失状态，与 {@code exportMediaUrl} 是否为空、{@code exportMediaError} 是否非空共同决定最终附件缺失标识。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；下游采用 {@code Boolean.TRUE.equals(...)} 判真，{@code null} 等效于未显式标记缺失。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；写入 {@code SourceMessage.attachmentMissing}，当附件缺失且无历史同名附件可复用时，前端引导用户手动补传或核对</li>
+         *   <li>返回流向：流向文件消息解析分支中的 {@code missing} 计算</li>
+         * </ul>
+         * </p>
+         *
+         * @return {@code true} 表示明确缺失附件，{@code false} 或 {@code null} 表示未显式标记缺失
+         */
         public Boolean getAttachmentMissing()
         {
             return attachmentMissing;
         }
 
+        /**
+         * 设置附件是否缺失的显式布尔标记。
+         *
+         * <p>核心逻辑：写入附件缺失状态标记。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getAttachmentMissing()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param attachmentMissing 附件缺失标记，允许为 {@code null}
+         */
         public void setAttachmentMissing(Boolean attachmentMissing)
         {
             this.attachmentMissing = attachmentMissing;
         }
     }
 
+    /**
+     * 微信导出复合消息结构化内容载荷 DTO
+     *
+     * <p>【所属分层】Entity/Domain/DTO/VO（静态内部请求 DTO）</p>
+     * <p>【所属模块】doupi-edu（教务与文印管理模块）</p>
+     * <p>【核心职责与功能定位】
+     * 映射微信聊天记录导出数据（如 {@code messages.js} 中 {@code contentData} 节点）的嵌套复合消息结构，
+     * 主要用于承载文件类消息的原始文件名（{@link #title}）以及引用回复消息的回复正文（{@link #content}）、
+     * 被引用内容（{@link #quotedContent}）和被引用发送人（{@link #quotedSender}）。
+     * </p>
+     * <p>【依赖的核心组件与第三方库】JDK {@link Serializable}；由 Jackson 在反序列化 {@link MessageItem#contentData} 时自动装配。</p>
+     * <p>【调用总览】
+     * <ul>
+     *   <li>上游调用方：{@link MessageItem#contentData}、{@code WechatExportStructuredParser#resolveFileTitle}、
+     *       {@code WechatExportStructuredParser#resolveQuoteText}、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+     *   <li>下游交互：本类自身无外部依赖与库表交互；{@link #title} 与 {@link #content} 经解析器提取后进入
+     *       {@code EduPrintOcrResult.SourceMessage} 及 {@code PrintTaskItem}，间接参与材料名匹配与文印参数抽取</li>
+     * </ul>
+     * </p>
+     */
     public static class ContentData implements Serializable
     {
+        /** Java 序列化版本 UID（无对应数据库字段） */
         private static final long serialVersionUID = 1L;
 
+        /**
+         * 复合消息子类型标识（对应微信导出 {@code contentData.type}，如文件、引用等子类型码或名称）。
+         * <p>对应数据库字段：无直接映射（用于完整反序列化微信导出结构并保留原始元信息，当前后端主解析逻辑依据外层 {@link MessageItem#type} 分发）。</p>
+         */
         private String type;
+
+        /**
+         * 复合消息标题（对于文件消息通常为原始文件名，如 {@code "高二化学周测A卷.pdf"}；对于引用消息可作为备选正文）。
+         * <p>对应数据库字段：无直接映射（经解析后作为候选任务原文档名 {@code originalDocName} 与默认印刷名称 {@code edu_print_record.print_name}）。</p>
+         * <p>解析优先级：文件消息仅次于 {@link MessageItem#fileTitle}；引用消息在 {@code content}/{@code quoteContent}/{@code contentData.content} 均为空时使用。</p>
+         */
         private String title;
+
+        /**
+         * 复合消息正文文本（对于引用消息通常为本次新发出的回复文字，如 {@code "这个印50份双面"}）。
+         * <p>对应数据库字段：无直接映射（引用消息在 {@link MessageItem#content} 与 {@link MessageItem#quoteContent} 均为空时读取本字段）。</p>
+         */
         private String content;
+
+        /**
+         * 引用回复消息中被引用原消息的摘要文本（对应微信导出 {@code contentData.quotedContent}）。
+         * <p>对应数据库字段：无直接映射（用于完整接收微信导出结构并保留引用上下文，当前解析器聚焦本次新发需求内容而不重复抽取被引用文本）。</p>
+         */
         private String quotedContent;
+
+        /**
+         * 引用回复消息中被引用原消息的发送人名称（对应微信导出 {@code contentData.quotedSender}）。
+         * <p>对应数据库字段：无直接映射（用于完整反序列化微信导出结构，保留原引用人信息）。</p>
+         */
         private String quotedSender;
 
+        /**
+         * 获取复合消息子类型标识。
+         *
+         * <p>核心逻辑：返回微信导出 {@code contentData} 节点中的子类型字段。</p>
+         * <p>事务/权限/校验：DTO 访问器不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；未提供时返回 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化/反序列化（{@code POST /edu/record/structured-parse}）、调试及扩展调用方</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表或外部服务交互</li>
+         *   <li>返回流向：返回至调用方读取复合消息子类型元数据</li>
+         * </ul>
+         * </p>
+         *
+         * @return 复合消息子类型标识，未设置时返回 {@code null}
+         */
         public String getType()
         {
             return type;
         }
 
+        /**
+         * 设置复合消息子类型标识。
+         *
+         * <p>核心逻辑：写入复合消息子类型字段。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getType()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param type 复合消息子类型标识，允许为 {@code null}
+         */
         public void setType(String type)
         {
             this.type = type;
         }
 
+        /**
+         * 获取复合消息标题（文件消息的原文件名）。
+         *
+         * <p>核心逻辑：为文件类消息提供原始文件名（当外层 {@link MessageItem#fileTitle} 为空时采用），并在引用类消息缺失正文时作为兜底文本。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或空白串时，{@code resolveFileTitle} 回退至 {@code MessageItem.content} 与 {@code "未命名文件"}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#resolveFileTitle} / {@code resolveQuoteText}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：提取后的文件名写入 {@code SourceMessage.fileName} 与 {@code PrintTaskItem.printName}，
+         *       随后在 {@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue} 中参与 {@code edu_print_record} 同名重复校验</li>
+         *   <li>返回流向：返回至 {@code resolveFileTitle}/{@code resolveQuoteText} 作为文件名或引用文本候选</li>
+         * </ul>
+         * </p>
+         *
+         * @return 复合消息标题（文件名或引用标题），未设置时返回 {@code null}
+         */
         public String getTitle()
         {
             return title;
         }
 
+        /**
+         * 设置复合消息标题（文件消息的原文件名）。
+         *
+         * <p>核心逻辑：写入文件原文件名或复合消息标题。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getTitle()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param title 复合消息标题/原始文件名，允许为 {@code null}
+         */
         public void setTitle(String title)
         {
             this.title = title;
         }
 
+        /**
+         * 获取复合消息正文文本。
+         *
+         * <p>核心逻辑：当引用类消息的外层 {@link MessageItem#content} 与 {@link MessageItem#quoteContent} 均为空时，读取本字段作为本次回复正文。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；返回 {@code null} 或空白串时，{@code resolveQuoteText} 继续回退读取 {@link #getTitle()} 与 {@code MessageItem.fileTitle}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：{@code POST /edu/record/structured-parse} → {@code EduPrintRecordController#structuredParse}
+         *       → {@code EduOcrServiceImpl#parseStructuredMessages} → {@code WechatExportStructuredParser#parse}
+         *       → {@code WechatExportStructuredParser#resolveQuoteText}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表交互；提取出的文本写入 {@code SourceMessage.text} 并交由 {@code ChatPrefillParser#parse} 抽取打印需求</li>
+         *   <li>返回流向：返回至 {@code resolveQuoteText} 作为引用回复正文候选</li>
+         * </ul>
+         * </p>
+         *
+         * @return 复合消息正文文本，未设置时返回 {@code null}
+         */
         public String getContent()
         {
             return content;
         }
 
+        /**
+         * 设置复合消息正文文本。
+         *
+         * <p>核心逻辑：写入复合消息（如引用回复）的正文文本。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）、{@code EduPrintExtraPaperAndWechatImportTest}</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getContent()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param content 复合消息正文文本，允许为 {@code null}
+         */
         public void setContent(String content)
         {
             this.content = content;
         }
 
+        /**
+         * 获取被引用原消息的内容摘要。
+         *
+         * <p>核心逻辑：返回引用回复消息中所引用的原始消息文本，用于保留完整导出数据结构。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；未提供时返回 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化/反序列化（{@code POST /edu/record/structured-parse}）、扩展解析或日志调试方</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表或外部服务交互</li>
+         *   <li>返回流向：返回至调用方查看被引用原文</li>
+         * </ul>
+         * </p>
+         *
+         * @return 被引用原消息的内容摘要，未设置时返回 {@code null}
+         */
         public String getQuotedContent()
         {
             return quotedContent;
         }
 
+        /**
+         * 设置被引用原消息的内容摘要。
+         *
+         * <p>核心逻辑：写入被引用原消息的文本摘要。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getQuotedContent()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param quotedContent 被引用原消息内容摘要，允许为 {@code null}
+         */
         public void setQuotedContent(String quotedContent)
         {
             this.quotedContent = quotedContent;
         }
 
+        /**
+         * 获取被引用原消息的发送人名称。
+         *
+         * <p>核心逻辑：返回引用回复消息中所引用原消息的发送人名称，用于保留导出上下文。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；未提供时返回 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化/反序列化（{@code POST /edu/record/structured-parse}）、扩展解析或日志调试方</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无直接库表或外部服务交互</li>
+         *   <li>返回流向：返回至调用方读取原被引用消息发送人</li>
+         * </ul>
+         * </p>
+         *
+         * @return 被引用原消息的发送人名称，未设置时返回 {@code null}
+         */
         public String getQuotedSender()
         {
             return quotedSender;
         }
 
+        /**
+         * 设置被引用原消息的发送人名称。
+         *
+         * <p>核心逻辑：写入被引用原消息的发送人名称。</p>
+         * <p>事务/权限/校验：不涉及事务、权限校验与参数注解校验。</p>
+         * <p>边界与异常：无主动抛出异常；允许为 {@code null}。</p>
+         *
+         * <p>【调用链路】
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化（{@code POST /edu/record/structured-parse}）</li>
+         *   <li>内部依赖：无</li>
+         *   <li>下游交互：无</li>
+         *   <li>返回流向：无返回值，状态供 {@link #getQuotedSender()} 读取</li>
+         * </ul>
+         * </p>
+         *
+         * @param quotedSender 被引用原消息的发送人名称，允许为 {@code null}
+         */
         public void setQuotedSender(String quotedSender)
         {
             this.quotedSender = quotedSender;

@@ -139,35 +139,179 @@ const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
 
 // 保留 Form.Item 注入的 value/onChange，同时在输入内容过长截断时鼠标悬浮展示完整文字
+// 直接读取自身 value，避免在根组件上挂 Form.useWatch 导致每次按键触发整页重渲染
 const TooltipInput: React.FC<
-  React.ComponentProps<typeof Input> & { tooltip?: React.ReactNode }
-> = ({ tooltip, ...inputProps }) => (
-  <Tooltip title={tooltip} placement="topLeft" mouseEnterDelay={0.25}>
-    <span style={{ display: 'block', width: '100%' }}>
-      <Input {...inputProps} />
-    </span>
-  </Tooltip>
-);
+  React.ComponentProps<typeof Input> & { tooltip?: React.ReactNode; minTooltipLength?: number }
+> = ({ tooltip, minTooltipLength = 16, ...inputProps }) => {
+  const strVal = typeof inputProps.value === 'string' ? inputProps.value : '';
+  const effectiveTooltip = tooltip !== undefined ? tooltip : (strVal.length >= minTooltipLength ? strVal : undefined);
+  if (!effectiveTooltip) {
+    return <Input {...inputProps} />;
+  }
+  return (
+    <Tooltip title={effectiveTooltip} placement="topLeft" mouseEnterDelay={0.35}>
+      <span style={{ display: 'block', width: '100%' }}>
+        <Input {...inputProps} />
+      </span>
+    </Tooltip>
+  );
+};
 
 const TooltipSelect: React.FC<
-  React.ComponentProps<typeof Select> & { tooltip?: React.ReactNode }
-> = ({ tooltip, style, ...selectProps }) => (
-  <Tooltip title={tooltip} placement="topLeft" mouseEnterDelay={0.25}>
-    <span style={{ display: 'block', width: '100%' }}>
-      <Select {...selectProps} style={{ width: '100%', ...style }} />
-    </span>
-  </Tooltip>
-);
+  React.ComponentProps<typeof Select> & { tooltip?: React.ReactNode; showSelectedTooltip?: boolean }
+> = ({ tooltip, showSelectedTooltip, style, options, value, ...selectProps }) => {
+  const resolvedTooltip = React.useMemo(() => {
+    if (tooltip !== undefined) return tooltip;
+    if (!showSelectedTooltip || value === undefined || value === null || value === '' || !Array.isArray(options)) {
+      return undefined;
+    }
+    const found: any = options.find((opt: any) => String(opt?.value) === String(value));
+    return typeof found?.label === 'string' ? found.label : undefined;
+  }, [tooltip, showSelectedTooltip, options, value]);
+  if (!resolvedTooltip) {
+    return <Select {...selectProps} options={options} value={value} style={{ width: '100%', ...style }} />;
+  }
+  return (
+    <Tooltip title={resolvedTooltip} placement="topLeft" mouseEnterDelay={0.35}>
+      <span style={{ display: 'block', width: '100%' }}>
+        <Select {...selectProps} options={options} value={value} style={{ width: '100%', ...style }} />
+      </span>
+    </Tooltip>
+  );
+};
 
 const TooltipTextArea: React.FC<
-  React.ComponentProps<typeof TextArea> & { tooltip?: React.ReactNode }
-> = ({ tooltip, ...textAreaProps }) => (
-  <Tooltip title={tooltip} placement="topLeft" mouseEnterDelay={0.25}>
-    <span style={{ display: 'block', width: '100%' }}>
-      <TextArea {...textAreaProps} />
-    </span>
-  </Tooltip>
+  React.ComponentProps<typeof TextArea> & { tooltip?: React.ReactNode; minTooltipLength?: number }
+> = ({ tooltip, minTooltipLength = 40, ...textAreaProps }) => {
+  const strVal = typeof textAreaProps.value === 'string' ? textAreaProps.value : '';
+  const effectiveTooltip = tooltip !== undefined ? tooltip : (strVal.length >= minTooltipLength ? strVal : undefined);
+  if (!effectiveTooltip) {
+    return <TextArea {...textAreaProps} />;
+  }
+  return (
+    <Tooltip title={effectiveTooltip} placement="topLeft" mouseEnterDelay={0.35}>
+      <span style={{ display: 'block', width: '100%' }}>
+        <TextArea {...textAreaProps} />
+      </span>
+    </Tooltip>
+  );
+};
+
+// 隔离后的后台台账表格：弹窗内打字、切换选项或自动暂存时不再触发 ProTable 重渲染
+interface PrintRecordTableProps {
+  actionRef: React.MutableRefObject<ActionType | undefined>;
+  columns: ProColumns[];
+  rowSelection: {
+    selectedRowKeys: React.Key[];
+    onChange: (keys: React.Key[]) => void;
+  };
+  tableAlertRender: (props: { selectedRowKeys: React.Key[] }) => React.ReactNode;
+  tableAlertOptionRender: () => React.ReactNode;
+  request: (params: any) => Promise<{ data: any[]; total: number; success: boolean }>;
+  toolBarRender: () => React.ReactNode[];
+}
+
+const PrintRecordTable = React.memo<PrintRecordTableProps>(
+  ({
+    actionRef,
+    columns,
+    rowSelection,
+    tableAlertRender,
+    tableAlertOptionRender,
+    request,
+    toolBarRender,
+  }) => (
+    <ProTable
+      actionRef={actionRef}
+      columns={columns}
+      rowKey="printId"
+      scroll={{ x: 'max-content' }}
+      rowSelection={rowSelection}
+      tableAlertRender={tableAlertRender}
+      tableAlertOptionRender={tableAlertOptionRender}
+      request={request}
+      toolBarRender={toolBarRender}
+    />
+  )
 );
+
+// 仅在微信导入队列模式下局部订阅 pageCount/printSide，避免根组件订阅表单变化
+const ScopedChatCandidateList: React.FC<{
+  form: any;
+  tasks: PrintCandidate[];
+  selected: number;
+  disabled: boolean;
+  onSelect: (index: number) => void;
+  onToggleSkip: (index: number) => void;
+  onReprint: (index: number) => void;
+}> = ({ form, tasks, selected, disabled, onSelect, onToggleSkip, onReprint }) => {
+  const pageCount = Form.useWatch('pageCount', form);
+  const printSide = Form.useWatch('printSide', form);
+  return (
+    <ChatCandidateList
+      compact
+      tasks={tasks}
+      selectedFields={{ pageCount, printSide }}
+      selected={selected}
+      disabled={disabled}
+      onSelect={onSelect}
+      onToggleSkip={onToggleSkip}
+      onReprint={onReprint}
+    />
+  );
+};
+
+// 仅在存在推测/指代核对项时局部订阅 reviewConfirmed
+const ReviewConfirmBanner: React.FC<{ form: any }> = ({ form }) => {
+  const reviewConfirmed = Form.useWatch('reviewConfirmed', form);
+  return (
+    <Tooltip title="本条记录包含推测或指代要求，提交前请对照当天聊天核对并勾选确认">
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 8,
+          height: 30,
+          maxWidth: '100%',
+          padding: '0 10px',
+          borderRadius: 6,
+          background: reviewConfirmed ? '#f6ffed' : '#fffbe6',
+          border: `1px solid ${reviewConfirmed ? '#b7eb8f' : '#ffe58f'}`,
+          overflow: 'hidden',
+        }}
+      >
+        <span
+          style={{
+            color: reviewConfirmed ? '#389e0d' : '#d46b08',
+            fontSize: 12,
+            fontWeight: 500,
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+        >
+          {reviewConfirmed ? '✓ 已核对推测/指代' : '⚠️ 含推测/指代，请对照当天聊天核对：'}
+        </span>
+        <Form form={form} component={false}>
+          <Form.Item name="reviewConfirmed" valuePropName="checked" noStyle>
+            <Checkbox
+              data-testid="review-confirm-checkbox"
+              style={{
+                color: '#0958d9',
+                fontWeight: 500,
+                fontSize: 12,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              已对照当天聊天，确认当前任务的指代及打印要求
+            </Checkbox>
+          </Form.Item>
+        </Form>
+      </div>
+    </Tooltip>
+  );
+};
 
 // 从附件 URL 提取文件名（用于详情展示，避免整条 URL 裸露）
 const getFileName = (url?: string): string => {
@@ -329,7 +473,6 @@ const PrintRecordPage: React.FC = () => {
 
   // 动态联动状态
   const [selectedGrade, setSelectedGrade] = useState<string>('');
-  const [previewTotalSheets, setPreviewTotalSheets] = useState(1);
 
   // 快捷新建教师弹窗
   const [teacherForm] = Form.useForm();
@@ -338,19 +481,11 @@ const PrintRecordPage: React.FC = () => {
   // 新建教师的触发来源：form（登记表单）或 queue（预填多任务队列）
   const [teacherAddContext, setTeacherAddContext] = useState<'form' | 'queue' | null>(null);
 
-  // 追踪当前选中的关联用纸物品，用于动态换算库存与耗纸量
-  const watchedPaperGoodsId = Form.useWatch('paperGoodsId', form);
+  // 仅保留极少数影响布局结构的字段监听，文本/数字输入不再在根组件订阅，避免按键触发整页重渲染
   const watchedClassIds = Form.useWatch('classIds', form);
-  const watchedPrintName = Form.useWatch('printName', form);
-  const watchedPrintPurpose = Form.useWatch('printPurpose', form);
-  const watchedTeacherId = Form.useWatch('teacherId', form);
-  const watchedStudentName = Form.useWatch('studentName', form);
   const watchedUsageScope = Form.useWatch('usageScope', form);
-  const watchedReviewConfirmed = Form.useWatch('reviewConfirmed', form);
-  const watchedEditPurpose = Form.useWatch('printPurpose', editForm);
+  const watchedAttachment = Form.useWatch('attachment', form);
   const watchedEditUsageScope = Form.useWatch('usageScope', editForm);
-  const watchedEditTeacherId = Form.useWatch('teacherId', editForm);
-  const watchedEditStudentName = Form.useWatch('studentName', editForm);
 
   // 可配置的文印快捷选项（常用用途 + 常用印刷份数，同步系统字典）
   const [purposeOptions, setPurposeOptions] = useState<string[]>(DEFAULT_PRINT_PURPOSE_OPTIONS);
@@ -375,21 +510,49 @@ const PrintRecordPage: React.FC = () => {
       setPrintCountPresets(parsePrintCountPresetsFromDict(countRes.value.data));
     }
   };
-  const currentPaperGoods = React.useMemo(() => {
-    if (watchedPaperGoodsId == null) return undefined;
-    return paperGoodsList.find((g) => String(g.goodsId) === String(watchedPaperGoodsId));
-  }, [watchedPaperGoodsId, paperGoodsList]);
-  // 当前纸张的包装换算率（1 包装 = rate 张），默认 500 兜底
-  const currentPaperRate = React.useMemo(() => {
-    const rate = Number(currentPaperGoods?.conversionRate);
-    return rate > 0 ? rate : 500;
-  }, [currentPaperGoods]);
-  // 当前纸张折合可用基本单位（张）总量
-  const currentPaperStockSheets = React.useMemo(() => {
-    const stock = Number(currentPaperGoods?.stockNum ?? 0);
-    const remain = Number(currentPaperGoods?.remainSheets ?? 0);
-    return currentPaperGoods ? stock * currentPaperRate + remain : 0;
-  }, [currentPaperGoods, currentPaperRate]);
+
+  // 记忆化下拉选项，避免每次渲染全量重建上百条 Option
+  const paperGoodsSelectOptions = React.useMemo(
+    () =>
+      paperGoodsList.map((g) => {
+        const rate = Number(g.conversionRate) > 0 ? Number(g.conversionRate) : 1;
+        const stock = Number(g.stockNum ?? 0);
+        const remain = Number(g.remainSheets ?? 0);
+        const totalSheets = stock * rate + remain;
+        return {
+          label: `${g.goodsName}${g.spec ? ` [${g.spec}]` : ''} —— 余: ${stock}${g.unit || '包'}${remain > 0 ? `+${remain}张` : ''}${rate > 1 ? ` (折合${totalSheets}张)` : ''}`,
+          value: g.goodsId,
+        };
+      }),
+    [paperGoodsList]
+  );
+
+  const teacherSelectOptions = React.useMemo(
+    () =>
+      teacherList.map((t) => ({
+        label: `${t.teacherName} ${t.subject ? `(${t.subject})` : ''}`.trim(),
+        value: t.teacherId,
+      })),
+    [teacherList]
+  );
+
+  const editPaperGoodsSelectOptions = React.useMemo(
+    () =>
+      paperGoodsList.map((g: any) => ({
+        label: `${g.goodsName}（库存 ${g.stockNum || 0} ${g.unitName || '箱'} × ${g.conversionRate || 1}张/箱${g.remainSheets ? ' + ' + g.remainSheets + '张' : ''}）`,
+        value: g.goodsId,
+      })),
+    [paperGoodsList]
+  );
+
+  const editTeacherSelectOptions = React.useMemo(
+    () =>
+      teacherList.map((t: any) => ({
+        label: `${t.teacherName}（${t.subject || ''}）`,
+        value: t.teacherId,
+      })),
+    [teacherList]
+  );
 
   // 文印经办人下拉选项（优先当前登录人，整合教师花名册）
   const operatorOptions = React.useMemo(() => {
@@ -547,8 +710,6 @@ const PrintRecordPage: React.FC = () => {
       state.manual.add('paperType');
       const derived = derivePrintFields(state.task,{...form.getFieldsValue(true),paperType},state.manual);
       form.setFieldsValue({...derived,paperGoodsId:matchedId});
-      const updated = form.getFieldsValue(true);
-      setPreviewTotalSheets(computePreviewSheets(updated, Boolean(updated.splitAnswer), null));
       if (state.task.sourcePageCount && state.task.sourcePageCount > 0 && activeTaskIdRef.current) {
         const srcPages = state.task.sourcePageCount;
         const srcPaper = state.task.sourcePaperType;
@@ -637,31 +798,59 @@ const PrintRecordPage: React.FC = () => {
     );
   };
 
-  // 统一以受控表单字段为单一数据源计算耗纸预览，避免 setFieldsValue 与 onValuesChange
-  // 触发时序错乱导致底部「合计耗纸」与「每份页数」不一致（A4/8K 结果对调的 bug）
-  const watchedPrintCount = Form.useWatch('printCount', form);
-  const watchedPageCount = Form.useWatch('pageCount', form);
-  const watchedPrintSide = Form.useWatch('printSide', form);
-  const watchedSplitAnswer = Form.useWatch('splitAnswer', form);
-  const watchedAnswerPageCount = Form.useWatch('answerPageCount', form);
-  const watchedAnswerPrintCount = Form.useWatch('answerPrintCount', form);
-  const watchedAnswerPrintSide = Form.useWatch('answerPrintSide', form);
-  const watchedAttachment = Form.useWatch('attachment', form);
+  // 防抖草稿暂存（避免每次按键同步写入 localStorage 造成输入卡顿；关闭弹窗/刷新页面前立即刷盘）
+  const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDraftRef = useRef<{
+    targetId: string | number;
+    values: any;
+    recordLabel?: string;
+  } | null>(null);
+
+  const cancelPendingRecordDraft = () => {
+    if (draftSaveTimerRef.current) {
+      clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
+    }
+    pendingDraftRef.current = null;
+  };
+
+  const flushPendingRecordDraft = () => {
+    if (draftSaveTimerRef.current) {
+      clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
+    }
+    const pending = pendingDraftRef.current;
+    if (!pending) return false;
+    pendingDraftRef.current = null;
+    const saved = FormDraftUtil.saveDraft('edu_record', pending.targetId, pending.values, undefined, pending.recordLabel);
+    if (saved) {
+      setDraftNotice((prev) =>
+        prev && prev.visible && prev.mode === 'autosaved' && prev.timeText === saved.timeText
+          ? prev
+          : { visible: true, timeText: saved.timeText, mode: 'autosaved' }
+      );
+      return true;
+    }
+    return false;
+  };
 
   useEffect(() => {
-    const values = {
-      printCount: watchedPrintCount,
-      pageCount: watchedPageCount,
-      printSide: watchedPrintSide,
-      splitAnswer: watchedSplitAnswer,
-      answerPageCount: watchedAnswerPageCount,
-      answerPrintCount: watchedAnswerPrintCount,
-      answerPrintSide: watchedAnswerPrintSide,
+    const handleBeforeUnload = () => {
+      if (pendingDraftRef.current) {
+        const pending = pendingDraftRef.current;
+        pendingDraftRef.current = null;
+        FormDraftUtil.saveDraft('edu_record', pending.targetId, pending.values, undefined, pending.recordLabel);
+      }
     };
-    const isSplit = values.splitAnswer === undefined ? splitAnswer : !!values.splitAnswer;
-    setPreviewTotalSheets(computePreviewSheets(values, isSplit));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchedPrintCount, watchedPageCount, watchedPrintSide, watchedSplitAnswer, watchedAnswerPageCount, watchedAnswerPrintCount, watchedAnswerPrintSide, isEdit, currentEditRecord]);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      if (draftSaveTimerRef.current) {
+        clearTimeout(draftSaveTimerRef.current);
+        draftSaveTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // 智能识别文本中是否包含试卷与答案合并的信息
   const detectSplitAnswerInfo = (text: string, totalPages: number) => {
@@ -717,20 +906,26 @@ const PrintRecordPage: React.FC = () => {
     }
   };
 
-  // 触发草稿保存
-  const triggerSaveRecordDraft = (values?: any) => {
+  // 触发草稿保存（默认 400ms 防抖写入 localStorage，immediate=true 时立即落盘）
+  const triggerSaveRecordDraft = (values?: any, immediate = false) => {
     const current = values || form.getFieldsValue();
     if (ocrResult) {
-      if (activeTaskIdRef.current) taskDraftsRef.current.set(activeTaskIdRef.current,current);
+      if (activeTaskIdRef.current) taskDraftsRef.current.set(activeTaskIdRef.current, current);
       return;
     }
     const targetId = isEdit ? editId : 'create';
     const recordLabel = current?.printName || (isEdit ? currentEditRecord?.printName : undefined);
-    FormDraftUtil.saveDraft('edu_record', targetId, current, undefined, recordLabel);
-    const d = FormDraftUtil.getDraft('edu_record', targetId);
-    if (d) {
-      setDraftNotice({ visible: true, timeText: d.timeText, mode: 'autosaved' });
+    pendingDraftRef.current = { targetId, values: current, recordLabel };
+    if (immediate) {
+      flushPendingRecordDraft();
+      return;
     }
+    if (draftSaveTimerRef.current) {
+      clearTimeout(draftSaveTimerRef.current);
+    }
+    draftSaveTimerRef.current = setTimeout(() => {
+      flushPendingRecordDraft();
+    }, 400);
   };
 
   // 切换试卷与答案拆分模式
@@ -741,30 +936,17 @@ const PrintRecordPage: React.FC = () => {
     form.setFieldsValue({ splitAnswer: checked });
 
     const currentPageCount = form.getFieldValue('pageCount') || 1;
-    let safePageCount = currentPageCount;
     let safeAnsPage = form.getFieldValue('answerPageCount') || 1;
 
     if (checked && currentPageCount < 2) {
-      safePageCount = 2;
-      safeAnsPage = 1;
       form.setFieldsValue({ pageCount: 2, answerPageCount: 1 });
       message.info('💡 已自动将文件总页数设为 2 页（试卷 1 页 + 答案 1 页）');
-    } else if (checked && safeAnsPage >= safePageCount) {
-      safeAnsPage = Math.max(1, safePageCount - 1);
+    } else if (checked && safeAnsPage >= currentPageCount) {
+      safeAnsPage = Math.max(1, currentPageCount - 1);
       form.setFieldsValue({ answerPageCount: safeAnsPage });
     }
 
     const currentValues = form.getFieldsValue();
-    const sheets = computePreviewSheets(
-      {
-        ...currentValues,
-        pageCount: safePageCount,
-        answerPageCount: safeAnsPage,
-        splitAnswer: checked,
-      },
-      checked
-    );
-    setPreviewTotalSheets(sheets);
     triggerSaveRecordDraft({ ...currentValues, splitAnswer: checked });
   };
 
@@ -774,8 +956,6 @@ const PrintRecordPage: React.FC = () => {
     if (state) state.manual.add('printCount');
     form.setFieldsValue({ printCount: count });
     const current = form.getFieldsValue();
-    const sheets = computePreviewSheets({ ...current, printCount: count }, splitAnswer);
-    setPreviewTotalSheets(sheets);
     triggerSaveRecordDraft({ ...current, printCount: count });
   };
 
@@ -793,7 +973,7 @@ const PrintRecordPage: React.FC = () => {
     editForm.setFieldsValue({ printPurpose: nextVal });
   };
 
-  // 监听表单数字变化以联动计算耗纸并保存草稿
+  // 监听表单变化以防抖暂存草稿（不再在根组件触发全量重渲染）
   const handleFormValuesChange = (changed: Record<string,unknown>, allValues: any) => {
     const state=activeTaskIdRef.current ? taskRulesRef.current.get(activeTaskIdRef.current) : undefined;
     if(ocrResult && state) {
@@ -804,9 +984,6 @@ const PrintRecordPage: React.FC = () => {
       syncSplitDefaults(state.task,fields.pageCount,state.manual);
       allValues=form.getFieldsValue(true);
     }
-    const isSplit = allValues.splitAnswer !== undefined ? allValues.splitAnswer : splitAnswer;
-    const sheets = computePreviewSheets(allValues, isSplit);
-    setPreviewTotalSheets(sheets);
     triggerSaveRecordDraft(allValues);
   };
 
@@ -1202,6 +1379,7 @@ const PrintRecordPage: React.FC = () => {
 
   // 打开新增弹窗
   const handleOpenAdd = async () => {
+    cancelPendingRecordDraft();
     const loaded = await loadBaseData();
     const currentPaperList = loaded?.paperGoodsList || paperGoodsList;
     const currentClassList = loaded?.classList || classList;
@@ -1230,8 +1408,6 @@ const PrintRecordPage: React.FC = () => {
         classIds: parseClassSelectionFromRecord(draft.formValues, currentClassList),
         printTime: draft.formValues.printTime ? dayjs(draft.formValues.printTime) : dayjs(),
       });
-      const sheets = computePreviewSheets(draft.formValues, isDraftSplit, null);
-      setPreviewTotalSheets(sheets);
       setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
       message.info('已恢复上次未提交的填写内容');
     } else {
@@ -1260,7 +1436,6 @@ const PrintRecordPage: React.FC = () => {
         printTime: dayjs(),
         status: '0',
       });
-      setPreviewTotalSheets(calculateTotalSheets(1, 1, '1', DEFAULT_TEMPLATE_PAPER_COUNT, DEFAULT_PREVIEW_PAPER_COUNT));
       setDraftNotice(null);
     }
     setModalOpen(true);
@@ -1268,6 +1443,7 @@ const PrintRecordPage: React.FC = () => {
 
   // 打开编辑弹窗
   const handleOpenEdit = async (record: any) => {
+    cancelPendingRecordDraft();
     setIsEdit(true);
     setEditId(record.printId);
     setCurrentEditRecord(record);
@@ -1276,9 +1452,6 @@ const PrintRecordPage: React.FC = () => {
     sourcePageInfoRef.current = null;
     setSplitAnswer(false);
     setModalTitle(`修改印刷登记信息 (ID: ${record.printId})`);
-
-    const recTemplate = Number(record.templatePaperCount ?? 0);
-    const recPreview = Number(record.previewPaperCount ?? 0);
 
     // 检查是否有该记录的未保存草稿
     const draft = FormDraftUtil.getDraft('edu_record', record.printId);
@@ -1291,15 +1464,6 @@ const PrintRecordPage: React.FC = () => {
         splitAnswer: false,
         printTime: draft.formValues.printTime ? dayjs(draft.formValues.printTime) : dayjs(),
       });
-      setPreviewTotalSheets(
-        calculateTotalSheets(
-          draft.formValues.printCount || record.printCount,
-          draft.formValues.pageCount || record.pageCount,
-          draft.formValues.printSide || record.printSide,
-          recTemplate,
-          recPreview
-        )
-      );
       setDraftNotice({ visible: true, timeText: draft.timeText, mode: 'restored' });
       message.info('已恢复上次未保存的修改');
     } else {
@@ -1314,9 +1478,6 @@ const PrintRecordPage: React.FC = () => {
         paperGoodsId: defaultGoodsId,
         printTime: record.printTime ? dayjs(record.printTime) : dayjs(),
       });
-      setPreviewTotalSheets(
-        calculateTotalSheets(record.printCount, record.pageCount, record.printSide, recTemplate, recPreview)
-      );
       setDraftNotice(null);
     }
     setModalOpen(true);
@@ -1326,6 +1487,7 @@ const PrintRecordPage: React.FC = () => {
   const handleDiscardDraft = async () => {
     setDiscardLoading(true);
     try {
+      cancelPendingRecordDraft();
       const targetId = isEdit ? editId : 'create';
       FormDraftUtil.clearDraft('edu_record', targetId);
       setDraftNotice(null);
@@ -1344,15 +1506,6 @@ const PrintRecordPage: React.FC = () => {
           paperGoodsId: defaultGoodsId,
           printTime: currentEditRecord.printTime ? dayjs(currentEditRecord.printTime) : dayjs(),
         });
-        setPreviewTotalSheets(
-          calculateTotalSheets(
-            currentEditRecord.printCount,
-            currentEditRecord.pageCount,
-            currentEditRecord.printSide,
-            Number(currentEditRecord.templatePaperCount ?? 0),
-            Number(currentEditRecord.previewPaperCount ?? 0)
-          )
-        );
       } else {
         setSplitAnswer(false);
         sourcePageInfoRef.current = null;
@@ -1379,7 +1532,6 @@ const PrintRecordPage: React.FC = () => {
           printTime: dayjs(),
           status: '0',
         });
-        setPreviewTotalSheets(calculateTotalSheets(1, 1, '1', DEFAULT_TEMPLATE_PAPER_COUNT, DEFAULT_PREVIEW_PAPER_COUNT));
       }
       if (isEdit) {
         message.success('已丢弃暂存内容，已恢复为原内容');
@@ -1536,7 +1688,6 @@ const PrintRecordPage: React.FC = () => {
       setAnswerPageCount(Number(values.answerPageCount)); setAnswerPrintCount(Number(values.answerPrintCount)); setAnswerPrintSide(String(values.answerPrintSide));
     }
     setDraftNotice(null);
-    setPreviewTotalSheets(computePreviewSheets(values, Boolean(values.splitAnswer), null));
     setTextModalOpen(false);
     setExportModalOpen(false);
     setModalOpen(true);
@@ -1622,7 +1773,6 @@ const PrintRecordPage: React.FC = () => {
       syncSplitDefaults(state.task,fields.pageCount,state.manual);
       const currentValues = form.getFieldsValue(true);
       taskDraftsRef.current.set(task.taskId!, currentValues);
-      setPreviewTotalSheets(computePreviewSheets(currentValues, Boolean(currentValues.splitAnswer), null));
       setOcrResult(previous => previous ? {...previous,taskList:previous.taskList.map(item=>item.taskId===task.taskId ? {...item,sourcePageCount:pages,sourcePaperType:analysis.sourcePaperType || undefined} : item)} : previous);
       const srcPaper = analysis.sourcePaperType;
       const isEstimated = Boolean((analysis as any).estimated || (typeof analysis.msg === 'string' && analysis.msg.includes('估算')));
@@ -1865,6 +2015,7 @@ const PrintRecordPage: React.FC = () => {
         // 后端同一事务提交试卷与答案两条登记，避免库存不足或异常时只保存一半
         await addRecordBatch([examPayload, ansPayload]);
 
+        cancelPendingRecordDraft();
         FormDraftUtil.clearDraft('edu_record', 'create');
         setDraftNotice(null);
         setSplitAnswer(false);
@@ -1948,12 +2099,14 @@ const PrintRecordPage: React.FC = () => {
       if (isEdit && editId) {
         await updateRecord({ printId: editId, ...payload });
         message.success('印刷登记修改成功！');
+        cancelPendingRecordDraft();
         FormDraftUtil.clearDraft('edu_record', editId);
         setDraftNotice(null);
         setModalOpen(false);
         actionRef.current?.reload();
       } else {
         await addRecord(payload);
+        cancelPendingRecordDraft();
         FormDraftUtil.clearDraft('edu_record', 'create');
         setDraftNotice(null);
         actionRef.current?.reload();
@@ -2508,8 +2661,34 @@ const PrintRecordPage: React.FC = () => {
     }
   };
 
-  // 表格列定义 (16列完整还原)
-  const columns: ProColumns[] = [
+  // 稳定表格操作引用，避免每次弹窗状态变化重建 columns 与 ProTable
+  const tableActionsRef = useRef({
+    handleOpenQuickEdit,
+    handleOpenComplete,
+    handleOpenPrintError,
+    handleCancel,
+    handleViewOut,
+    handleBatchComplete,
+    handleBatchCancel,
+    handleBatchDelete,
+    handleOpenAdd,
+    loadBaseData,
+  });
+  tableActionsRef.current = {
+    handleOpenQuickEdit,
+    handleOpenComplete,
+    handleOpenPrintError,
+    handleCancel,
+    handleViewOut,
+    handleBatchComplete,
+    handleBatchCancel,
+    handleBatchDelete,
+    handleOpenAdd,
+    loadBaseData,
+  };
+
+  // 表格列定义（记忆化，仅在排序标题变化时更新，避免弹窗内输入导致后台 ProTable 重渲染）
+  const columns: ProColumns[] = React.useMemo(() => [
     {
       title: renderSortHeader('登记ID', 'printId', '登记ID', 'r.print_id', 'descend', 'center'),
       dataIndex: 'printId',
@@ -2748,7 +2927,7 @@ const PrintRecordPage: React.FC = () => {
         record.resultImg ? (
           <Image src={record.resultImg} width={36} height={36} style={{ borderRadius: 4 }} />
         ) : record.status === '0' ? (
-          <Tag color="orange" style={{ cursor: 'pointer' }} onClick={() => handleOpenComplete(record)}>
+          <Tag color="orange" style={{ cursor: 'pointer' }} onClick={() => tableActionsRef.current.handleOpenComplete(record)}>
             待拍上传
           </Tag>
         ) : (
@@ -2823,7 +3002,7 @@ const PrintRecordPage: React.FC = () => {
           <Tag
             color="processing"
             style={{ cursor: 'pointer', fontWeight: 500 }}
-            onClick={() => handleViewOut(record)}
+            onClick={() => tableActionsRef.current.handleViewOut(record)}
           >
             {record.outNo}
           </Tag>
@@ -2862,7 +3041,7 @@ const PrintRecordPage: React.FC = () => {
               size="small"
               icon={<EditOutlined />}
               style={{ color: '#1677FF' }}
-              onClick={() => handleOpenQuickEdit(record)}
+              onClick={() => tableActionsRef.current.handleOpenQuickEdit(record)}
             >
               修改
             </Button>
@@ -2874,7 +3053,7 @@ const PrintRecordPage: React.FC = () => {
               size="small"
               icon={<CheckCircleOutlined />}
               style={{ color: '#52C41A' }}
-              onClick={() => handleOpenComplete(record)}
+              onClick={() => tableActionsRef.current.handleOpenComplete(record)}
             >
               完成
             </Button>
@@ -2886,7 +3065,7 @@ const PrintRecordPage: React.FC = () => {
               size="small"
               danger
               icon={<WarningOutlined />}
-              onClick={() => handleOpenPrintError(record)}
+              onClick={() => tableActionsRef.current.handleOpenPrintError(record)}
             >
               印刷错误
             </Button>
@@ -2907,7 +3086,7 @@ const PrintRecordPage: React.FC = () => {
             <Popconfirm
               key="cancel"
               title="确认作废该文印登记？关联出库单将同步作废并自动回退库存纸张！"
-              onConfirm={() => handleCancel(record)}
+              onConfirm={() => tableActionsRef.current.handleCancel(record)}
             >
               <Button type="link" size="small" danger icon={<StopOutlined />}>
                 作废
@@ -2932,7 +3111,117 @@ const PrintRecordPage: React.FC = () => {
         </Space>
       ),
     },
-  ];
+  ], [renderSortHeader]);
+
+  const tableRowSelection = React.useMemo(
+    () => ({
+      selectedRowKeys,
+      onChange: (keys: React.Key[]) => setSelectedRowKeys(keys),
+    }),
+    [selectedRowKeys]
+  );
+
+  const tableAlertRender = React.useCallback(
+    ({ selectedRowKeys: keys }: { selectedRowKeys: React.Key[] }) => (
+      <Space size={16}>
+        <span>已选 {keys.length} 项</span>
+        <Button
+          type="primary"
+          size="small"
+          icon={<CheckCircleOutlined />}
+          onClick={() => tableActionsRef.current.handleBatchComplete()}
+        >
+          批量完成
+        </Button>
+        <Button
+          size="small"
+          danger
+          icon={<StopOutlined />}
+          onClick={() => tableActionsRef.current.handleBatchCancel()}
+        >
+          批量作废
+        </Button>
+        <Button
+          type="primary"
+          size="small"
+          danger
+          icon={<DeleteOutlined />}
+          onClick={() => tableActionsRef.current.handleBatchDelete()}
+        >
+          批量删除
+        </Button>
+      </Space>
+    ),
+    []
+  );
+
+  const tableAlertOptionRender = React.useCallback(
+    () => (
+      <Button type="link" size="small" onClick={() => setSelectedRowKeys([])}>
+        取消选择
+      </Button>
+    ),
+    []
+  );
+
+  const tableRequest = React.useCallback(
+    async (params: any) => {
+      try {
+        const sortParams = getSortParams();
+        const res: any = await listRecord({
+          ...params,
+          ...sortParams,
+          pageNum: params.current,
+          pageSize: params.pageSize,
+        });
+        return {
+          data: res?.rows || [],
+          total: res?.total || 0,
+          success: true,
+        };
+      } catch (error) {
+        console.error('获取印刷登记列表失败:', error);
+        return {
+          data: [],
+          total: 0,
+          success: false,
+        };
+      }
+    },
+    [getSortParams]
+  );
+
+  const tableToolBarRender = React.useCallback(
+    () => [
+      <Button
+        key="export-dir-btn"
+        data-testid="open-wechat-export-modal"
+        type="dashed"
+        icon={<FolderOpenOutlined style={{ color: '#1677FF' }} />}
+        onClick={() => {
+          tableActionsRef.current.loadBaseData();
+          setExportModalOpen(true);
+        }}
+      >
+        📂 导入微信导出目录
+      </Button>,
+      <Button
+        key="smart-btn"
+        type="dashed"
+        icon={<MessageOutlined style={{ color: '#52C41A' }} />}
+        onClick={() => {
+          setRawText('');
+          setTextModalOpen(true);
+        }}
+      >
+        💬 粘贴微信聊天记录智能预填
+      </Button>,
+      <Button key="add-btn" type="primary" icon={<PlusOutlined />} onClick={() => tableActionsRef.current.handleOpenAdd()}>
+        新增印刷登记
+      </Button>,
+    ],
+    []
+  );
 
   const filteredClassList = selectedGrade
     ? classList.filter((c) => !c.grade || c.grade === selectedGrade)
@@ -2968,21 +3257,6 @@ const PrintRecordPage: React.FC = () => {
   );
 
   // 悬停提示文案（表单空间紧凑时，鼠标移上去可完整展示被省略的内容）
-  const selectedPaperGoodsTooltip = React.useMemo(() => {
-    if (!currentPaperGoods) return undefined;
-    const rate = Number(currentPaperGoods.conversionRate) > 0 ? Number(currentPaperGoods.conversionRate) : 1;
-    const stock = Number(currentPaperGoods.stockNum ?? 0);
-    const remain = Number(currentPaperGoods.remainSheets ?? 0);
-    const totalSheets = stock * rate + remain;
-    return `${currentPaperGoods.goodsName}${currentPaperGoods.spec ? ` [${currentPaperGoods.spec}]` : ''} —— 余: ${stock}${currentPaperGoods.unit || '包'}${remain > 0 ? `+${remain}张` : ''}${rate > 1 ? ` (折合${totalSheets}张)` : ''}`;
-  }, [currentPaperGoods]);
-
-  const selectedTeacherTooltip = React.useMemo(() => {
-    if (watchedTeacherId === undefined || watchedTeacherId === null) return undefined;
-    const t = teacherList.find((item) => String(item.teacherId) === String(watchedTeacherId));
-    return t ? `${t.teacherName}${t.subject ? ` (${t.subject})` : ''}${t.grade ? ` · ${t.grade}` : ''}` : undefined;
-  }, [watchedTeacherId, teacherList]);
-
   const selectedClassesTooltip = React.useMemo(() => {
     const resolved = resolveClassPayload(watchedClassIds, classList, '');
     return resolved.className || undefined;
@@ -3079,12 +3353,14 @@ const PrintRecordPage: React.FC = () => {
       return;
     }
 
-    if (draftNotice?.visible) {
+    const flushed = flushPendingRecordDraft();
+    if (draftNotice?.visible || flushed) {
       confirmCloseWithDraft({
         hasDraft: true,
         isEdit,
         onKeepAndClose: () => setModalOpen(false),
         onDiscardAndClose: () => {
+          cancelPendingRecordDraft();
           const targetId = isEdit ? editId : 'create';
           FormDraftUtil.clearDraft('edu_record', targetId);
           setDraftNotice(null);
@@ -3187,101 +3463,14 @@ const PrintRecordPage: React.FC = () => {
         />
       )}
       {renderSortBar()}
-      <ProTable
+      <PrintRecordTable
         actionRef={actionRef}
         columns={columns}
-        rowKey="printId"
-        scroll={{ x: 'max-content' }}
-        rowSelection={{
-          selectedRowKeys,
-          onChange: (keys) => setSelectedRowKeys(keys),
-        }}
-        tableAlertRender={({ selectedRowKeys }) => (
-          <Space size={16}>
-            <span>已选 {selectedRowKeys.length} 项</span>
-            <Button
-              type="primary"
-              size="small"
-              icon={<CheckCircleOutlined />}
-              onClick={handleBatchComplete}
-            >
-              批量完成
-            </Button>
-            <Button
-              size="small"
-              danger
-              icon={<StopOutlined />}
-              onClick={handleBatchCancel}
-            >
-              批量作废
-            </Button>
-            <Button
-              type="primary"
-              size="small"
-              danger
-              icon={<DeleteOutlined />}
-              onClick={handleBatchDelete}
-            >
-              批量删除
-            </Button>
-          </Space>
-        )}
-        tableAlertOptionRender={() => (
-          <Button type="link" size="small" onClick={() => setSelectedRowKeys([])}>
-            取消选择
-          </Button>
-        )}
-        request={async (params) => {
-          try {
-            const sortParams = getSortParams();
-            const res: any = await listRecord({
-              ...params,
-              ...sortParams,
-              pageNum: params.current,
-              pageSize: params.pageSize,
-            });
-            return {
-              data: res?.rows || [],
-              total: res?.total || 0,
-              success: true,
-            };
-          } catch (error) {
-            console.error('获取印刷登记列表失败:', error);
-            return {
-              data: [],
-              total: 0,
-              success: false,
-            };
-          }
-        }}
-        toolBarRender={() => [
-          <Button
-            key="export-dir-btn"
-            data-testid="open-wechat-export-modal"
-            type="dashed"
-            icon={<FolderOpenOutlined style={{ color: '#1677FF' }} />}
-            onClick={() => {
-              loadBaseData();
-              setExportModalOpen(true);
-            }}
-          >
-            📂 导入微信导出目录
-          </Button>,
-          <Button
-            key="smart-btn"
-            type="dashed"
-            icon={<MessageOutlined style={{ color: '#52C41A' }} />}
-            onClick={() => {
-              setRawText('');
-              setTextModalOpen(true);
-            }}
-          >
-            💬 粘贴微信聊天记录智能预填
-          </Button>,
-          <Button key="add-btn" type="primary" icon={<PlusOutlined />} onClick={handleOpenAdd}>
-            新增印刷登记
-          </Button>,
-        ]}
+        rowSelection={tableRowSelection}
+        tableAlertRender={tableAlertRender}
+        tableAlertOptionRender={tableAlertOptionRender}
+        request={tableRequest}
+        toolBarRender={tableToolBarRender}
       />
 
       {/* 新增 / 修改登记弹窗（微信智能预填与文印登记标杆弹窗） */}
@@ -3334,51 +3523,7 @@ const PrintRecordPage: React.FC = () => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: 12, height: 32 }}>
             <div style={{ flex: 1, minWidth: 0, textAlign: 'left', display: 'flex', alignItems: 'center', overflow: 'hidden' }}>
               {currentQueueTask?.reviewReasons?.some((r) => /指代|确认|推测|取消|替代/.test(r)) && (
-                <Tooltip title="本条记录包含推测或指代要求，提交前请对照当天聊天核对并勾选确认">
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      height: 30,
-                      maxWidth: '100%',
-                      padding: '0 10px',
-                      borderRadius: 6,
-                      background: watchedReviewConfirmed ? '#f6ffed' : '#fffbe6',
-                      border: `1px solid ${watchedReviewConfirmed ? '#b7eb8f' : '#ffe58f'}`,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <span
-                      style={{
-                        color: watchedReviewConfirmed ? '#389e0d' : '#d46b08',
-                        fontSize: 12,
-                        fontWeight: 500,
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {watchedReviewConfirmed ? '✓ 已核对推测/指代' : '⚠️ 含推测/指代，请对照当天聊天核对：'}
-                    </span>
-                    <Form form={form} component={false}>
-                      <Form.Item name="reviewConfirmed" valuePropName="checked" noStyle>
-                        <Checkbox
-                          data-testid="review-confirm-checkbox"
-                          style={{
-                            color: '#0958d9',
-                            fontWeight: 500,
-                            fontSize: 12,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          已对照当天聊天，确认当前任务的指代及打印要求
-                        </Checkbox>
-                      </Form.Item>
-                    </Form>
-                  </div>
-                </Tooltip>
+                <ReviewConfirmBanner form={form} />
               )}
             </div>
             <Space style={{ flexShrink: 0 }}>
@@ -3415,10 +3560,9 @@ const PrintRecordPage: React.FC = () => {
           style={{ marginBottom: 6, padding: '4px 10px', flexShrink: 0 }}
         />
         {ocrResult && (
-          <ChatCandidateList
-            compact
+          <ScopedChatCandidateList
+            form={form}
             tasks={ocrResult.taskList}
-            selectedFields={{pageCount:watchedPageCount,printSide:watchedPrintSide}}
             selected={currentTaskIndex}
             disabled={savingRecord}
             onSelect={(i) => applyTaskToForm(ocrResult.taskList[i], i, ocrResult.taskList.length)}
@@ -3583,7 +3727,7 @@ const PrintRecordPage: React.FC = () => {
                       style={{ marginBottom: 8 }}
                     >
                       <TooltipInput
-                        tooltip={watchedPrintName || undefined}
+                        minTooltipLength={24}
                         placeholder="例：高三年级第一学期期中统一模拟考试数学试卷（理科）"
                         allowClear
                       />
@@ -3649,9 +3793,13 @@ const PrintRecordPage: React.FC = () => {
                       rules={[{ required: true, message: '请输入页数' }]}
                       style={{ marginBottom: 8 }}
                       extra={
-                        <div style={{ marginTop: 4, fontSize: 11, color: '#8c8c8c', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {form.getFieldValue('pageCount') > 1 ? '多页文档默认推荐双面印刷' : '单页文档默认推荐单面印刷'}
-                        </div>
+                        <Form.Item noStyle shouldUpdate={(prev, cur) => (Number(prev.pageCount) > 1) !== (Number(cur.pageCount) > 1)}>
+                          {({ getFieldValue }) => (
+                            <div style={{ marginTop: 4, fontSize: 11, color: '#8c8c8c', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {Number(getFieldValue('pageCount')) > 1 ? '多页文档默认推荐双面印刷' : '单页文档默认推荐单面印刷'}
+                            </div>
+                          )}
+                        </Form.Item>
                       }
                     >
                       <InputNumber
@@ -3720,103 +3868,124 @@ const PrintRecordPage: React.FC = () => {
                       rules={[{ required: true, message: '必须选择关联扣减的用纸物品！' }]}
                       style={{ marginBottom: 8 }}
                     >
-                      <TooltipSelect tooltip={selectedPaperGoodsTooltip} placeholder="选择将要扣减库存的纸张物品" showSearch optionFilterProp="children">
-                        {paperGoodsList.map((g) => {
-                          const rate = Number(g.conversionRate) > 0 ? Number(g.conversionRate) : 1;
-                          const stock = Number(g.stockNum ?? 0);
-                          const remain = Number(g.remainSheets ?? 0);
-                          const totalSheets = stock * rate + remain;
-                          return (
-                            <Select.Option key={g.goodsId} value={g.goodsId}>
-                              {g.goodsName} {g.spec ? `[${g.spec}]` : ''} —— 余: {stock}{g.unit || '包'}{remain > 0 ? `+${remain}张` : ''}
-                              {rate > 1 ? ` (折合${totalSheets}张)` : ''}
-                            </Select.Option>
-                          );
-                        })}
-                      </TooltipSelect>
+                      <TooltipSelect
+                        showSelectedTooltip
+                        placeholder="选择将要扣减库存的纸张物品"
+                        showSearch
+                        optionFilterProp="label"
+                        options={paperGoodsSelectOptions}
+                      />
                     </Form.Item>
                   </Col>
                   <Col span={8}>
                     <Form.Item
-                      label={
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 6 }}>
-                          <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>实际出库耗纸预算</span>
-                          <Tooltip
-                            title={
-                              isEdit
-                                ? formatExtraPaperLabel(currentEditRecord, false)
-                                : splitAnswer
-                                  ? '试卷与答案拆分后各固定加：模板 1 张 + 预览 1 张（共 4 张）'
-                                  : '新登记固定增加：模板用纸 1 张 + 印刷预览用纸 1 张'
-                            }
-                          >
-                            <Tag
-                              color={isEdit && isLegacyExtraPaperRecord(currentEditRecord) ? 'default' : 'blue'}
-                              style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 160 }}
-                            >
-                              {isEdit
-                                ? formatExtraPaperLabel(currentEditRecord, false)
-                                : splitAnswer
-                                  ? '各固定加:模板1+预览1'
-                                  : '固定加:模板1张+预览1张'}
-                            </Tag>
-                          </Tooltip>
-                        </div>
+                      noStyle
+                      shouldUpdate={(prev, cur) =>
+                        prev.printCount !== cur.printCount ||
+                        prev.pageCount !== cur.pageCount ||
+                        prev.printSide !== cur.printSide ||
+                        prev.splitAnswer !== cur.splitAnswer ||
+                        prev.answerPageCount !== cur.answerPageCount ||
+                        prev.answerPrintCount !== cur.answerPrintCount ||
+                        prev.answerPrintSide !== cur.answerPrintSide ||
+                        prev.paperGoodsId !== cur.paperGoodsId
                       }
-                      style={{ marginBottom: 8 }}
                     >
-                      <Tooltip
-                        title={`${splitAnswer ? '试卷+答案合计' : '总耗纸量'}：${previewTotalSheets} 张 (≈ ${(previewTotalSheets / currentPaperRate).toFixed(1)} 包)${currentPaperGoods && previewTotalSheets > currentPaperStockSheets ? ' [库存不足]' : ''}`}
-                      >
-                        <div
-                          data-testid="preview-total-sheets-box"
-                          style={{
-                            height: 32,
-                            padding: '0 10px',
-                            background:
-                              currentPaperGoods && previewTotalSheets > currentPaperStockSheets
-                                ? '#FFF2F0'
-                                : splitAnswer
-                                  ? '#F6FFED'
-                                  : '#E6F4FF',
-                            border:
-                              currentPaperGoods && previewTotalSheets > currentPaperStockSheets
-                                ? '1px solid #FFCCC7'
-                                : splitAnswer
-                                  ? '1px solid #B7EB8F'
-                                  : '1px solid #91CAFF',
-                            borderRadius: 6,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 6,
-                            overflow: 'hidden',
-                          }}
-                        >
-                          <span style={{ fontSize: 12, color: splitAnswer ? '#237804' : '#0958D9', fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>
-                            {splitAnswer ? '试卷+答案合计' : '总耗纸量'}
-                          </span>
-                          <span
-                            data-testid="preview-total-sheets-value"
-                            style={{
-                              fontSize: 14,
-                              fontWeight: 'bold',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              color:
-                                currentPaperGoods && previewTotalSheets > currentPaperStockSheets
-                                  ? '#CF1322'
-                                  : splitAnswer
-                                    ? '#389E0D'
-                                    : '#1677FF',
-                            }}
+                      {({ getFieldsValue }) => {
+                        const vals = getFieldsValue([
+                          'printCount',
+                          'pageCount',
+                          'printSide',
+                          'splitAnswer',
+                          'answerPageCount',
+                          'answerPrintCount',
+                          'answerPrintSide',
+                          'paperGoodsId',
+                        ]);
+                        const isSplitNow = vals.splitAnswer === undefined ? splitAnswer : !!vals.splitAnswer;
+                        const totalSheetsNow = computePreviewSheets(vals, isSplitNow);
+                        const activePaperGoods =
+                          vals.paperGoodsId != null
+                            ? paperGoodsList.find((g) => String(g.goodsId) === String(vals.paperGoodsId))
+                            : undefined;
+                        const rateNow = Number(activePaperGoods?.conversionRate) > 0 ? Number(activePaperGoods.conversionRate) : 500;
+                        const stockSheetsNow = activePaperGoods
+                          ? Number(activePaperGoods.stockNum ?? 0) * rateNow + Number(activePaperGoods.remainSheets ?? 0)
+                          : 0;
+                        const isInsufficient = Boolean(activePaperGoods && totalSheetsNow > stockSheetsNow);
+                        return (
+                          <Form.Item
+                            label={
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 6 }}>
+                                <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>实际出库耗纸预算</span>
+                                <Tooltip
+                                  title={
+                                    isEdit
+                                      ? formatExtraPaperLabel(currentEditRecord, false)
+                                      : isSplitNow
+                                        ? '试卷与答案拆分后各固定加：模板 1 张 + 预览 1 张（共 4 张）'
+                                        : '新登记固定增加：模板用纸 1 张 + 印刷预览用纸 1 张'
+                                  }
+                                >
+                                  <Tag
+                                    color={isEdit && isLegacyExtraPaperRecord(currentEditRecord) ? 'default' : 'blue'}
+                                    style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 5px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 160 }}
+                                  >
+                                    {isEdit
+                                      ? formatExtraPaperLabel(currentEditRecord, false)
+                                      : isSplitNow
+                                        ? '各固定加:模板1+预览1'
+                                        : '固定加:模板1张+预览1张'}
+                                  </Tag>
+                                </Tooltip>
+                              </div>
+                            }
+                            style={{ marginBottom: 8 }}
                           >
-                            {previewTotalSheets} 张 (≈ {(previewTotalSheets / currentPaperRate).toFixed(1)} 包)
-                            {currentPaperGoods && previewTotalSheets > currentPaperStockSheets ? ' [不足]' : ''}
-                          </span>
-                        </div>
-                      </Tooltip>
+                            <Tooltip
+                              title={`${isSplitNow ? '试卷+答案合计' : '总耗纸量'}：${totalSheetsNow} 张 (≈ ${(totalSheetsNow / rateNow).toFixed(1)} 包)${isInsufficient ? ' [库存不足]' : ''}`}
+                            >
+                              <div
+                                data-testid="preview-total-sheets-box"
+                                style={{
+                                  height: 32,
+                                  padding: '0 10px',
+                                  background: isInsufficient ? '#FFF2F0' : isSplitNow ? '#F6FFED' : '#E6F4FF',
+                                  border: isInsufficient
+                                    ? '1px solid #FFCCC7'
+                                    : isSplitNow
+                                      ? '1px solid #B7EB8F'
+                                      : '1px solid #91CAFF',
+                                  borderRadius: 6,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 6,
+                                  overflow: 'hidden',
+                                }}
+                              >
+                                <span style={{ fontSize: 12, color: isSplitNow ? '#237804' : '#0958D9', fontWeight: 500, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                                  {isSplitNow ? '试卷+答案合计' : '总耗纸量'}
+                                </span>
+                                <span
+                                  data-testid="preview-total-sheets-value"
+                                  style={{
+                                    fontSize: 14,
+                                    fontWeight: 'bold',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    color: isInsufficient ? '#CF1322' : isSplitNow ? '#389E0D' : '#1677FF',
+                                  }}
+                                >
+                                  {totalSheetsNow} 张 (≈ {(totalSheetsNow / rateNow).toFixed(1)} 包)
+                                  {isInsufficient ? ' [不足]' : ''}
+                                </span>
+                              </div>
+                            </Tooltip>
+                          </Form.Item>
+                        );
+                      }}
                     </Form.Item>
                   </Col>
                 </Row>
@@ -3825,90 +3994,105 @@ const PrintRecordPage: React.FC = () => {
                 <Row gutter={12}>
                   <Col span={5}>
                     <Form.Item
-                      name="teacherId"
-                      dependencies={['studentName']}
-                      required={!Boolean((watchedStudentName || '').trim())}
-                      label={
-                        <Space size={4}>
-                          <span style={{ fontWeight: 600 }}>申请教师</span>
-                          <span style={{ fontSize: 11, color: '#8c8c8c', fontWeight: 'normal' }}>与学生二选一</span>
-                        </Space>
+                      noStyle
+                      shouldUpdate={(prev, cur) =>
+                        Boolean((prev.studentName || '').trim()) !== Boolean((cur.studentName || '').trim())
                       }
-                      rules={[
-                        ({ getFieldValue }) => ({
-                          validator(_, value) {
-                            if (hasValidApplicant(value, getFieldValue('studentName'))) {
-                              return Promise.resolve();
-                            }
-                            return Promise.reject(new Error('教师与学生请至少填一项'));
-                          },
-                        }),
-                      ]}
-                      style={{ marginBottom: 8 }}
                     >
-                      <TooltipSelect
-                        tooltip={selectedTeacherTooltip}
-                        placeholder="选择教师"
-                        showSearch
-                        allowClear
-                        onChange={handleTeacherChange}
-                        filterOption={(input, option) =>
-                          ((option?.label ?? '') as string).toLowerCase().includes(input.toLowerCase())
-                        }
-                        options={teacherList.map((t) => ({
-                          label: `${t.teacherName} ${t.subject ? `(${t.subject})` : ''}`,
-                          value: t.teacherId,
-                        }))}
-                        dropdownRender={(menu) => (
-                          <>
-                            {menu}
-                            <Divider style={{ margin: '4px 0' }} />
-                            <div style={{ padding: '4px 8px' }}>
-                              <Button
-                                type="link"
-                                size="small"
-                                icon={<PlusOutlined />}
-                                onClick={handleQuickAddTeacher}
-                                style={{ padding: 0 }}
-                              >
-                                新建教师档案
-                              </Button>
-                            </div>
-                          </>
-                        )}
-                      />
+                      {({ getFieldValue }) => (
+                        <Form.Item
+                          name="teacherId"
+                          dependencies={['studentName']}
+                          required={!Boolean((getFieldValue('studentName') || '').trim())}
+                          label={
+                            <Space size={4}>
+                              <span style={{ fontWeight: 600 }}>申请教师</span>
+                              <span style={{ fontSize: 11, color: '#8c8c8c', fontWeight: 'normal' }}>与学生二选一</span>
+                            </Space>
+                          }
+                          rules={[
+                            ({ getFieldValue: gv }) => ({
+                              validator(_, value) {
+                                if (hasValidApplicant(value, gv('studentName'))) {
+                                  return Promise.resolve();
+                                }
+                                return Promise.reject(new Error('教师与学生请至少填一项'));
+                              },
+                            }),
+                          ]}
+                          style={{ marginBottom: 8 }}
+                        >
+                          <TooltipSelect
+                            showSelectedTooltip
+                            placeholder="选择教师"
+                            showSearch
+                            allowClear
+                            onChange={handleTeacherChange}
+                            filterOption={(input, option) =>
+                              ((option?.label ?? '') as string).toLowerCase().includes(input.toLowerCase())
+                            }
+                            options={teacherSelectOptions}
+                            dropdownRender={(menu) => (
+                              <>
+                                {menu}
+                                <Divider style={{ margin: '4px 0' }} />
+                                <div style={{ padding: '4px 8px' }}>
+                                  <Button
+                                    type="link"
+                                    size="small"
+                                    icon={<PlusOutlined />}
+                                    onClick={handleQuickAddTeacher}
+                                    style={{ padding: 0 }}
+                                  >
+                                    新建教师档案
+                                  </Button>
+                                </div>
+                              </>
+                            )}
+                          />
+                        </Form.Item>
+                      )}
                     </Form.Item>
                   </Col>
                   <Col span={5}>
                     <Form.Item
-                      name="studentName"
-                      dependencies={['teacherId']}
-                      required={!hasValidTeacherId(watchedTeacherId)}
-                      label={
-                        <Space size={4}>
-                          <span style={{ fontWeight: 600 }}>申请学生</span>
-                          <span style={{ fontSize: 11, color: '#8c8c8c', fontWeight: 'normal' }}>直接填写</span>
-                        </Space>
+                      noStyle
+                      shouldUpdate={(prev, cur) =>
+                        hasValidTeacherId(prev.teacherId) !== hasValidTeacherId(cur.teacherId)
                       }
-                      rules={[
-                        { max: 50, message: '申请学生姓名不能超过50字' },
-                        ({ getFieldValue }) => ({
-                          validator(_, value) {
-                            if (hasValidApplicant(getFieldValue('teacherId'), value)) {
-                              return Promise.resolve();
-                            }
-                            return Promise.reject(new Error('教师与学生请至少填一项'));
-                          },
-                        }),
-                      ]}
-                      style={{ marginBottom: 8 }}
                     >
-                      <TooltipInput
-                        tooltip={watchedStudentName && watchedStudentName.length > 8 ? watchedStudentName : undefined}
-                        placeholder="填写学生姓名"
-                        maxLength={50}
-                        allowClear
-                      />
+                      {({ getFieldValue }) => (
+                        <Form.Item
+                          name="studentName"
+                          dependencies={['teacherId']}
+                          required={!hasValidTeacherId(getFieldValue('teacherId'))}
+                          label={
+                            <Space size={4}>
+                              <span style={{ fontWeight: 600 }}>申请学生</span>
+                              <span style={{ fontSize: 11, color: '#8c8c8c', fontWeight: 'normal' }}>直接填写</span>
+                            </Space>
+                          }
+                          rules={[
+                            { max: 50, message: '申请学生姓名不能超过50字' },
+                            ({ getFieldValue: gv }) => ({
+                              validator(_, value) {
+                                if (hasValidApplicant(gv('teacherId'), value)) {
+                                  return Promise.resolve();
+                                }
+                                return Promise.reject(new Error('教师与学生请至少填一项'));
+                              },
+                            }),
+                          ]}
+                          style={{ marginBottom: 8 }}
+                        >
+                          <TooltipInput
+                            minTooltipLength={10}
+                            placeholder="填写学生姓名"
+                            maxLength={50}
+                            allowClear
+                          />
+                        </Form.Item>
+                      )}
                     </Form.Item>
                   </Col>
                   <Col span={5}>
@@ -4122,7 +4306,7 @@ const PrintRecordPage: React.FC = () => {
                             }
                           >
                             <TooltipTextArea
-                              tooltip={watchedPrintPurpose && watchedPrintPurpose.length > 40 ? watchedPrintPurpose : undefined}
+                              minTooltipLength={40}
                               rows={splitAnswer ? 1 : 2}
                               maxLength={300}
                               showCount
@@ -4428,8 +4612,6 @@ const PrintRecordPage: React.FC = () => {
                                   const newAnsPage = Number(val) || 1;
                                   setAnswerPageCount(newAnsPage);
                                   const current = form.getFieldsValue();
-                                  const sheets = computePreviewSheets({ ...current, answerPageCount: newAnsPage }, true);
-                                  setPreviewTotalSheets(sheets);
                                   triggerSaveRecordDraft({ ...current, answerPageCount: newAnsPage });
                                 }}
                               />
@@ -4448,8 +4630,6 @@ const PrintRecordPage: React.FC = () => {
                                       form.setFieldsValue({ answerPrintCount: 2 });
                                       setAnswerPrintCount(2);
                                       const current = form.getFieldsValue();
-                                      const sheets = computePreviewSheets({ ...current, answerPrintCount: 2 }, true);
-                                      setPreviewTotalSheets(sheets);
                                       triggerSaveRecordDraft({ ...current, answerPrintCount: 2 });
                                     }}
                                   >
@@ -4463,8 +4643,6 @@ const PrintRecordPage: React.FC = () => {
                                       form.setFieldsValue({ answerPrintCount: mainCount });
                                       setAnswerPrintCount(mainCount);
                                       const current = form.getFieldsValue();
-                                      const sheets = computePreviewSheets({ ...current, answerPrintCount: mainCount }, true);
-                                      setPreviewTotalSheets(sheets);
                                       triggerSaveRecordDraft({ ...current, answerPrintCount: mainCount });
                                     }}
                                   >
@@ -4484,8 +4662,6 @@ const PrintRecordPage: React.FC = () => {
                                   const newCount = Number(val) || 1;
                                   setAnswerPrintCount(newCount);
                                   const current = form.getFieldsValue();
-                                  const sheets = computePreviewSheets({ ...current, answerPrintCount: newCount }, true);
-                                  setPreviewTotalSheets(sheets);
                                   triggerSaveRecordDraft({ ...current, answerPrintCount: newCount });
                                 }}
                               />
@@ -4504,8 +4680,6 @@ const PrintRecordPage: React.FC = () => {
                                 onChange={(e) => {
                                   setAnswerPrintSide(e.target.value);
                                   const current = form.getFieldsValue();
-                                  const sheets = computePreviewSheets({ ...current, answerPrintSide: e.target.value }, true);
-                                  setPreviewTotalSheets(sheets);
                                   triggerSaveRecordDraft({ ...current, answerPrintSide: e.target.value });
                                 }}
                               >
@@ -5019,11 +5193,8 @@ const PrintRecordPage: React.FC = () => {
                 <Select
                   placeholder="选择用纸"
                   showSearch
-                  optionFilterProp="children"
-                  options={paperGoodsList.map((g: any) => ({
-                    label: `${g.goodsName}（库存 ${g.stockNum || 0} ${g.unitName || '箱'} × ${g.conversionRate || 1}张/箱${g.remainSheets ? ' + ' + g.remainSheets + '张' : ''}）`,
-                    value: g.goodsId,
-                  }))}
+                  optionFilterProp="label"
+                  options={editPaperGoodsSelectOptions}
                 />
               </Form.Item>
             </Col>
@@ -5046,54 +5217,69 @@ const PrintRecordPage: React.FC = () => {
           <Row gutter={10}>
             <Col span={12}>
               <Form.Item
-                name="teacherId"
-                dependencies={['studentName']}
-                required={!Boolean((watchedEditStudentName || '').trim())}
-                label="申请教师（与学生至少填一项）"
-                rules={[
-                  ({ getFieldValue }) => ({
-                    validator(_, value) {
-                      if (hasValidApplicant(value, getFieldValue('studentName'))) {
-                        return Promise.resolve();
-                      }
-                      return Promise.reject(new Error('申请教师与申请学生请至少填写一项'));
-                    },
-                  }),
-                ]}
-                style={{ marginBottom: 10 }}
+                noStyle
+                shouldUpdate={(prev, cur) =>
+                  Boolean((prev.studentName || '').trim()) !== Boolean((cur.studentName || '').trim())
+                }
               >
-                <Select
-                  placeholder="选择教师"
-                  showSearch
-                  optionFilterProp="label"
-                  allowClear
-                  options={teacherList.map((t: any) => ({
-                    label: `${t.teacherName}（${t.subject || ''}）`,
-                    value: t.teacherId,
-                  }))}
-                />
+                {({ getFieldValue }) => (
+                  <Form.Item
+                    name="teacherId"
+                    dependencies={['studentName']}
+                    required={!Boolean((getFieldValue('studentName') || '').trim())}
+                    label="申请教师（与学生至少填一项）"
+                    rules={[
+                      ({ getFieldValue: gv }) => ({
+                        validator(_, value) {
+                          if (hasValidApplicant(value, gv('studentName'))) {
+                            return Promise.resolve();
+                          }
+                          return Promise.reject(new Error('申请教师与申请学生请至少填写一项'));
+                        },
+                      }),
+                    ]}
+                    style={{ marginBottom: 10 }}
+                  >
+                    <Select
+                      placeholder="选择教师"
+                      showSearch
+                      optionFilterProp="label"
+                      allowClear
+                      options={editTeacherSelectOptions}
+                    />
+                  </Form.Item>
+                )}
               </Form.Item>
             </Col>
             <Col span={12}>
               <Form.Item
-                name="studentName"
-                dependencies={['teacherId']}
-                required={!hasValidTeacherId(watchedEditTeacherId)}
-                label="申请学生（直接填写）"
-                rules={[
-                  { max: 50, message: '申请学生姓名不能超过50字' },
-                  ({ getFieldValue }) => ({
-                    validator(_, value) {
-                      if (hasValidApplicant(getFieldValue('teacherId'), value)) {
-                        return Promise.resolve();
-                      }
-                      return Promise.reject(new Error('申请教师与申请学生请至少填写一项'));
-                    },
-                  }),
-                ]}
-                style={{ marginBottom: 10 }}
+                noStyle
+                shouldUpdate={(prev, cur) =>
+                  hasValidTeacherId(prev.teacherId) !== hasValidTeacherId(cur.teacherId)
+                }
               >
-                <Input placeholder="直接填写学生姓名，无需新建" maxLength={50} allowClear />
+                {({ getFieldValue }) => (
+                  <Form.Item
+                    name="studentName"
+                    dependencies={['teacherId']}
+                    required={!hasValidTeacherId(getFieldValue('teacherId'))}
+                    label="申请学生（直接填写）"
+                    rules={[
+                      { max: 50, message: '申请学生姓名不能超过50字' },
+                      ({ getFieldValue: gv }) => ({
+                        validator(_, value) {
+                          if (hasValidApplicant(gv('teacherId'), value)) {
+                            return Promise.resolve();
+                          }
+                          return Promise.reject(new Error('申请教师与申请学生请至少填写一项'));
+                        },
+                      }),
+                    ]}
+                    style={{ marginBottom: 10 }}
+                  >
+                    <Input placeholder="直接填写学生姓名，无需新建" maxLength={50} allowClear />
+                  </Form.Item>
+                )}
               </Form.Item>
             </Col>
           </Row>
@@ -5181,7 +5367,7 @@ const PrintRecordPage: React.FC = () => {
                       }
                     >
                       <TooltipTextArea
-                        tooltip={watchedEditPurpose && watchedEditPurpose.length > 40 ? watchedEditPurpose : undefined}
+                        minTooltipLength={40}
                         rows={2}
                         maxLength={300}
                         showCount

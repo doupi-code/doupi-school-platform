@@ -244,162 +244,804 @@ public class EduMaterialRecord extends BaseEntity
     // 非数据库表列，作为聚合根子集合承载一单多品明细，简化前后端主从事务提交与详情回显
     private List<EduMaterialRecordItem> itemList;
 
+    /**
+     * 获取领退主记录主键 ID。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>新增未落库前为 {@code null}，插入主表后由 MyBatis 回填自增主键；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 与 {@code returnMaterial} 在主表落库后读取
+     *       并写入明细 {@code item.setRecordId(record.getRecordId())}；MyBatis 在 {@code updateEduMaterialRecord} 读取 {@code #{recordId}}；
+     *       Jackson 在 {@code GET /edu/material/list} 与 {@code GET /edu/material/{recordId}} 序列化时读取。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.recordId}。</li>
+     *   <li>下游交互：映射数据库表 {@code edu_material_record.record_id}，并作为外键写入 {@code edu_material_record_item.record_id}。</li>
+     *   <li>返回流向：用于绑定主从明细外键、定位待更新主记录，以及作为前端详情/撤销操作的主键标识。</li>
+     * </ul>
+     *
+     * @return 主记录主键 ID（BIGINT），未入库时为 {@code null}
+     */
     public Long getRecordId() {
         return recordId;
     }
 
+    /**
+     * 设置领退主记录主键 ID。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}；新增入库成功后由 MyBatis {@code useGeneratedKeys="true"} 自动反射调用回填；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：MyBatis 在 {@code insertEduMaterialRecord} 主键回填及 {@code selectEduMaterialRecordById} /
+     *       {@code selectEduMaterialRecordList} 结果映射时反射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.recordId}。</li>
+     *   <li>下游交互：对应数据库列 {@code edu_material_record.record_id}。</li>
+     *   <li>返回流向：无返回值（{@code void}），使当前主记录对象持有持久化主键以供明细绑定。</li>
+     * </ul>
+     *
+     * @param recordId 主记录主键 ID，可为 {@code null}
+     */
     public void setRecordId(Long recordId) {
         this.recordId = recordId;
     }
 
+    /**
+     * 获取业务流水单号。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>未生成或查询未传过滤条件时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：MyBatis 在 {@code selectEduMaterialRecordList}（模糊查询）及 {@code insertEduMaterialRecord} 读取 {@code #{recordNo}}；
+     *       {@code ExcelUtil} 在 {@code POST /edu/material/export} 反射读取导出“流水单号”列；Jackson 序列化响应。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.recordNo}。</li>
+     *   <li>下游交互：映射数据库表 {@code edu_material_record.record_no}。</li>
+     *   <li>返回流向：落库存储、列表模糊检索或输出至前端与 Excel 台账。</li>
+     * </ul>
+     *
+     * @return 业务流水单号（发放单 {@code LY} 开头、回收单 {@code HS} 开头），可为 {@code null}
+     */
     public String getRecordNo() {
         return recordNo;
     }
 
+    /**
+     * 设置业务流水单号。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解（写入事务由上层 Service 控制）。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null} 或空串；发放/回收场景由服务端统一生成并覆盖；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 传入 {@code stockSeqService.generateNo("LY")}；
+     *       {@code returnMaterial} 传入 {@code stockSeqService.generateNo("HS")}；Spring MVC 绑定查询参数及 MyBatis 映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.recordNo}。</li>
+     *   <li>下游交互：最终写入 {@code edu_material_record.record_no}。</li>
+     *   <li>返回流向：无返回值（{@code void}），确定本笔领退单的唯一业务编号。</li>
+     * </ul>
+     *
+     * @param recordNo 业务流水单号
+     */
     public void setRecordNo(String recordNo) {
         this.recordNo = recordNo;
     }
 
+    /**
+     * 获取领退业务类型编码。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>字典值 {@code "1"}（发放领取）/{@code "2"}（退还回收）；未设置时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.cancelRecord} 读取 {@code record.getRecordType()} 判断撤销库存回滚方向
+     *       （{@code "1"} 加回库存，{@code "2"} 扣回完好品库存）；MyBatis 在查询过滤与插入时读取；{@code ExcelUtil} 导出转换中文。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.recordType}。</li>
+     *   <li>下游交互：映射数据库表 {@code edu_material_record.record_type}。</li>
+     *   <li>返回流向：决定单据撤销时的库存逆向操作分支，并作为列表筛选项及台账导出展示字段。</li>
+     * </ul>
+     *
+     * @return 业务类型编码（{@code "1"}=发放领取，{@code "2"}=退还回收），可为 {@code null}
+     */
     public String getRecordType() {
         return recordType;
     }
 
+    /**
+     * 设置领退业务类型编码。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>发放/回收业务由 Service 强制写为 {@code "1"}/{@code "2"}，忽略前端伪造值；方法本身允许 {@code null} 且不抛异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 置为 {@code "1"}；
+     *       {@code returnMaterial} 置为 {@code "2"}；Spring MVC 在 {@code GET /edu/material/list} 绑定查询参数；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.recordType}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.record_type}。</li>
+     *   <li>返回流向：无返回值（{@code void}），标识主单据的出库或入库业务属性。</li>
+     * </ul>
+     *
+     * @param recordType 业务类型编码（{@code "1"}=发放领取，{@code "2"}=退还回收）
+     */
     public void setRecordType(String recordType) {
         this.recordType = recordType;
     }
 
+    /**
+     * 获取业务场景分类描述。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：MyBatis 在 {@code selectEduMaterialRecordList}（模糊筛选）与 {@code insertEduMaterialRecord} 读取；
+     *       {@code ExcelUtil} 在 {@code POST /edu/material/export} 导出“业务场景”列；Jackson 序列化响应。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.businessCategory}。</li>
+     *   <li>下游交互：映射数据库表 {@code edu_material_record.business_category}。</li>
+     *   <li>返回流向：用于台账场景分类展示、查询筛选及报表统计分组。</li>
+     * </ul>
+     *
+     * @return 业务场景名称（如“教师入职教学套件”“学生选科领书”等），可为 {@code null}
+     */
     public String getBusinessCategory() {
         return businessCategory;
     }
 
+    /**
+     * 设置业务场景分类描述。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null} 或空串；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /edu/material/grant} / {@code /recovery} 反序列化注入；
+     *       Spring MVC 在 {@code GET /list} / {@code POST /export} 绑定查询条件；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.businessCategory}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.business_category}。</li>
+     *   <li>返回流向：无返回值（{@code void}），记录单据所属教务业务场景。</li>
+     * </ul>
+     *
+     * @param businessCategory 业务场景分类描述
+     */
     public void setBusinessCategory(String businessCategory) {
         this.businessCategory = businessCategory;
     }
 
+    /**
+     * 获取领用或归还对象类型编码。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>字典值 {@code "1"}（教师）/{@code "2"}（学生）/{@code "3"}（班级）；未设置时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 读取 {@code record.getTargetType()}
+     *       用于转换同步出库单 {@code StockOut.outType}（{@code "2"} 转为学生领书，其余转为教师领用）；
+     *       MyBatis 在查询筛选与插入时读取；{@code ExcelUtil} 导出字典转换。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.targetType}。</li>
+     *   <li>下游交互：映射数据库表 {@code edu_material_record.target_type}，并影响 {@code edu_stock_out.out_type}。</li>
+     *   <li>返回流向：用于同步出库单分类、看板教师/学生人次统计及个人维度报表聚合。</li>
+     * </ul>
+     *
+     * @return 对象类型编码（{@code "1"}=教师，{@code "2"}=学生，{@code "3"}=班级），可为 {@code null}
+     */
     public String getTargetType() {
         return targetType;
     }
 
+    /**
+     * 设置领用或归还对象类型编码。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /grant} / {@code /recovery} 反序列化注入；
+     *       Spring MVC 在 {@code GET /list} 绑定筛选条件；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.targetType}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.target_type}。</li>
+     *   <li>返回流向：无返回值（{@code void}），更新当前单据的领退对象分类。</li>
+     * </ul>
+     *
+     * @param targetType 对象类型编码（{@code "1"}=教师，{@code "2"}=学生，{@code "3"}=班级）
+     */
     public void setTargetType(String targetType) {
         this.targetType = targetType;
     }
 
+    /**
+     * 获取关联对象的业务主键 ID。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>手工录入姓名未关联系统档案时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：MyBatis 在 {@code insertEduMaterialRecord} 读取 {@code #{targetId}}；
+     *       Jackson 在 {@code GET /list} 与 {@code GET /{recordId}} 序列化响应时读取。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.targetId}。</li>
+     *   <li>下游交互：映射数据库表 {@code edu_material_record.target_id}。</li>
+     *   <li>返回流向：持久化保存或返回前端供档案穿透关联。</li>
+     * </ul>
+     *
+     * @return 关联对象主键 ID（教师/学生/班级 ID），可为 {@code null}
+     */
     public Long getTargetId() {
         return targetId;
     }
 
+    /**
+     * 设置关联对象的业务主键 ID。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /grant} / {@code /recovery} 反序列化注入；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.targetId}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.target_id}。</li>
+     *   <li>返回流向：无返回值（{@code void}），绑定领退对象系统 ID。</li>
+     * </ul>
+     *
+     * @param targetId 关联对象主键 ID，可为 {@code null}
+     */
     public void setTargetId(Long targetId) {
         this.targetId = targetId;
     }
 
+    /**
+     * 获取领用人或归还人姓名。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解（必填校验在 Service 层执行）。</p>
+     * <p><b>边界与异常：</b>若发放/回收时为空字符串或 {@code null}，上层 Service 将抛出 {@code ServiceException}；本方法不抛异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial}（必填校验并写入 {@code StockOut.receiver}）与
+     *       {@code returnMaterial}（必填校验）；MyBatis 在列表模糊查询与新增时读取；{@code ExcelUtil} 导出“领用/归还人”列。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.targetName}。</li>
+     *   <li>下游交互：映射 {@code edu_material_record.target_name}，并同步写入 {@code edu_stock_out.receiver}。</li>
+     *   <li>返回流向：用于业务非空校验、出库单领用人同步、个人对账单分组及台账展示。</li>
+     * </ul>
+     *
+     * @return 领用人或归还人姓名，未填写时为 {@code null}
+     */
     public String getTargetName() {
         return targetName;
     }
 
+    /**
+     * 设置领用人或归还人姓名。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}，但提交发放/回收时业务层要求非空；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /grant} / {@code /recovery} 反序列化注入；
+     *       Spring MVC 在 {@code GET /list} 绑定模糊查询条件；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.targetName}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.target_name}。</li>
+     *   <li>返回流向：无返回值（{@code void}），更新领用/归还人信息。</li>
+     * </ul>
+     *
+     * @param targetName 领用人或归还人姓名
+     */
     public void setTargetName(String targetName) {
         this.targetName = targetName;
     }
 
+    /**
+     * 获取关联班级主键 ID。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>非班级领用或未选择班级时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 读取并同步至 {@code StockOut.setClassId}；
+     *       MyBatis 在 {@code insertEduMaterialRecord} 读取；Jackson 序列化响应。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.classId}。</li>
+     *   <li>下游交互：映射 {@code edu_material_record.class_id}，并同步至 {@code edu_stock_out.class_id}。</li>
+     *   <li>返回流向：供库存出库单同步及班级领用汇总报表（{@code GROUP BY r.class_id}）统计使用。</li>
+     * </ul>
+     *
+     * @return 关联班级主键 ID（{@code edu_class.class_id}），可为 {@code null}
+     */
     public Long getClassId() {
         return classId;
     }
 
+    /**
+     * 设置关联班级主键 ID。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /grant} / {@code /recovery} 反序列化注入；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.classId}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.class_id}。</li>
+     *   <li>返回流向：无返回值（{@code void}），记录物资归属班级 ID。</li>
+     * </ul>
+     *
+     * @param classId 关联班级主键 ID，可为 {@code null}
+     */
     public void setClassId(Long classId) {
         this.classId = classId;
     }
 
+    /**
+     * 获取关联班级名称快照。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>未关联班级时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 读取并同步至 {@code StockOut.setClassName}；
+     *       MyBatis 在列表模糊查询及新增时读取；{@code ExcelUtil} 导出“关联班级”列；Jackson 序列化响应。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.className}。</li>
+     *   <li>下游交互：映射 {@code edu_material_record.class_name}，并同步至 {@code edu_stock_out.class_name}。</li>
+     *   <li>返回流向：用于台账展示、出库单同步及班级汇总报表优先取值。</li>
+     * </ul>
+     *
+     * @return 关联班级名称，可为 {@code null}
+     */
     public String getClassName() {
         return className;
     }
 
+    /**
+     * 设置关联班级名称快照。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /grant} / {@code /recovery} 反序列化注入；
+     *       Spring MVC 在 {@code GET /list} 绑定模糊查询参数；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.className}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.class_name}。</li>
+     *   <li>返回流向：无返回值（{@code void}），保存历史班级名称快照。</li>
+     * </ul>
+     *
+     * @param className 关联班级名称
+     */
     public void setClassName(String className) {
         this.className = className;
     }
 
+    /**
+     * 获取所属年级。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>未填写时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 读取并同步至 {@code StockOut.setGrade}；
+     *       MyBatis 在 {@code selectEduMaterialRecordList}（精确筛选）与 {@code insertEduMaterialRecord} 读取；
+     *       {@code ExcelUtil} 导出“年级”列。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.grade}。</li>
+     *   <li>下游交互：映射 {@code edu_material_record.grade}，并同步至 {@code edu_stock_out.grade}。</li>
+     *   <li>返回流向：供列表按年级过滤、出库单同步以及班级/个人透视报表分组展示。</li>
+     * </ul>
+     *
+     * @return 所属年级（如“高一”“高二”“高三”），可为 {@code null}
+     */
     public String getGrade() {
         return grade;
     }
 
+    /**
+     * 设置所属年级。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /grant} / {@code /recovery} 反序列化注入；
+     *       Spring MVC 在 {@code GET /list} 绑定查询参数；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.grade}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.grade}。</li>
+     *   <li>返回流向：无返回值（{@code void}），更新单据所属年级。</li>
+     * </ul>
+     *
+     * @param grade 所属年级
+     */
     public void setGrade(String grade) {
         this.grade = grade;
     }
 
+    /**
+     * 获取所属选科或任教学科。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>未填写时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：MyBatis 在 {@code selectEduMaterialRecordList}（模糊查询）及 {@code insertEduMaterialRecord} 读取；
+     *       {@code ExcelUtil} 导出“选科/学科”列；Jackson 序列化响应。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.subject}。</li>
+     *   <li>下游交互：映射数据库表 {@code edu_material_record.subject}。</li>
+     *   <li>返回流向：用于台账展示、按学科筛选及个人对账单导出。</li>
+     * </ul>
+     *
+     * @return 所属选科或学科名称，可为 {@code null}
+     */
     public String getSubject() {
         return subject;
     }
 
+    /**
+     * 设置所属选科或任教学科。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /grant} / {@code /recovery} 反序列化注入；
+     *       Spring MVC 在 {@code GET /list} 绑定模糊查询参数；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.subject}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.subject}。</li>
+     *   <li>返回流向：无返回值（{@code void}），更新单据学科属性。</li>
+     * </ul>
+     *
+     * @param subject 所属选科或学科名称
+     */
     public void setSubject(String subject) {
         this.subject = subject;
     }
 
+    /**
+     * 获取引用的物资套装模版 ID。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>非套装零星领退时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：MyBatis 在 {@code insertEduMaterialRecord} 读取 {@code #{kitId}}；
+     *       Jackson 在 {@code GET /list} 与 {@code GET /{recordId}} 序列化响应时读取。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.kitId}。</li>
+     *   <li>下游交互：映射数据库表 {@code edu_material_record.kit_id}（逻辑关联 {@code edu_goods_kit.kit_id}）。</li>
+     *   <li>返回流向：记录单据与标准套装模版的来源关联。</li>
+     * </ul>
+     *
+     * @return 引用的物资套装 ID，未引用套装时为 {@code null}
+     */
     public Long getKitId() {
         return kitId;
     }
 
+    /**
+     * 设置引用的物资套装模版 ID。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /grant} / {@code /recovery} 反序列化注入；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.kitId}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.kit_id}。</li>
+     *   <li>返回流向：无返回值（{@code void}），绑定引用套装 ID。</li>
+     * </ul>
+     *
+     * @param kitId 引用的物资套装 ID，可为 {@code null}
+     */
     public void setKitId(Long kitId) {
         this.kitId = kitId;
     }
 
+    /**
+     * 获取引用的物资套装名称快照。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>非套装领用时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 读取并在非空时拼接到同步出库单备注 {@code StockOut.remark}；
+     *       MyBatis 在 {@code insertEduMaterialRecord} 读取；{@code ExcelUtil} 导出“引用套装”列。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.kitName}。</li>
+     *   <li>下游交互：映射 {@code edu_material_record.kit_name}，并间接写入 {@code edu_stock_out.remark}。</li>
+     *   <li>返回流向：用于台账展示及出库单备注追溯套装来源。</li>
+     * </ul>
+     *
+     * @return 引用的物资套装名称，可为 {@code null}
+     */
     public String getKitName() {
         return kitName;
     }
 
+    /**
+     * 设置引用的物资套装名称快照。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /grant} / {@code /recovery} 反序列化注入；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.kitName}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.kit_name}。</li>
+     *   <li>返回流向：无返回值（{@code void}），保存套装名称快照。</li>
+     * </ul>
+     *
+     * @param kitName 引用的物资套装名称
+     */
     public void setKitName(String kitName) {
         this.kitName = kitName;
     }
 
+    /**
+     * 获取本次领退单据的物品总件数。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>在 Service 层汇总明细前可能为 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：MyBatis 在 {@code insertEduMaterialRecord} 读取 {@code #{totalQuantity}}；
+     *       {@code ExcelUtil} 导出“总件数”列；Jackson 序列化列表与详情响应。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.totalQuantity}。</li>
+     *   <li>下游交互：映射 {@code edu_material_record.total_quantity}（同时被看板 SQL {@code selectMaterialDashboardStats} 汇总）。</li>
+     *   <li>返回流向：用于单据列表快速展示件数及工作台实时看板聚合统计。</li>
+     * </ul>
+     *
+     * @return 本单所有明细项数量累加总件数，可为 {@code null}
+     */
     public Integer getTotalQuantity() {
         return totalQuantity;
     }
 
+    /**
+     * 设置本次领退单据的物品总件数。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>发放/回收业务中由 Service 遍历 {@code itemList} 严格重新计算并覆盖，防止前后端数量不一致；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 与 {@code returnMaterial} 累加后显式赋值；
+     *       MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.totalQuantity}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.total_quantity}。</li>
+     *   <li>返回流向：无返回值（{@code void}），同步主单总件数与明细合计数一致。</li>
+     * </ul>
+     *
+     * @param totalQuantity 本单物资总件数
+     */
     public void setTotalQuantity(Integer totalQuantity) {
         this.totalQuantity = totalQuantity;
     }
 
+    /**
+     * 获取实物或签领拍照留存图片 URL。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>该字段非必填，未上传照片时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：MyBatis 在 {@code insertEduMaterialRecord} 与 {@code updateEduMaterialRecord} 读取；
+     *       {@code ExcelUtil} 导出“拍照凭证”列；Jackson 序列化响应供前端预览凭证图片。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.imageUrl}。</li>
+     *   <li>下游交互：映射数据库表 {@code edu_material_record.image_url}。</li>
+     *   <li>返回流向：落库留存或返回前端展示实物签领影像凭证。</li>
+     * </ul>
+     *
+     * @return 拍照留存图片 URL，未上传时为 {@code null}
+     */
     public String getImageUrl() {
         return imageUrl;
     }
 
+    /**
+     * 设置实物或签领拍照留存图片 URL。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null} 或空字符串；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：Jackson 在 {@code POST /grant} / {@code /recovery} 反序列化注入；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.imageUrl}。</li>
+     *   <li>下游交互：写入或更新 {@code edu_material_record.image_url}。</li>
+     *   <li>返回流向：无返回值（{@code void}），绑定单据拍照凭证地址。</li>
+     * </ul>
+     *
+     * @param imageUrl 拍照留存图片 URL，可为 {@code null}
+     */
     public void setImageUrl(String imageUrl) {
         this.imageUrl = imageUrl;
     }
 
+    /**
+     * 获取经办教务人员姓名。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>新增判空回退前可能为 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial}（判空兜底并同步至 {@code StockOut.setOperator}）与
+     *       {@code returnMaterial}（判空兜底）；MyBatis 在列表模糊筛选与插入时读取；{@code ExcelUtil} 导出“经办教务”列。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.operator}。</li>
+     *   <li>下游交互：映射 {@code edu_material_record.operator}，并同步写入 {@code edu_stock_out.operator}。</li>
+     *   <li>返回流向：用于审计追踪经办人及同步出库单经办人字段。</li>
+     * </ul>
+     *
+     * @return 经办教务人员姓名，未填充前可能为 {@code null}
+     */
     public String getOperator() {
         return operator;
     }
 
+    /**
+     * 设置经办教务人员姓名。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>若前端未传，Service 层依次回退为 {@code createBy} 或 {@code "教务处"}；方法本身不抛异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 与 {@code returnMaterial} 在缺省时回填；
+     *       Jackson 反序列化、Spring MVC 查询参数绑定及 MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.operator}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.operator}。</li>
+     *   <li>返回流向：无返回值（{@code void}），记录单据经办教务人员。</li>
+     * </ul>
+     *
+     * @param operator 经办教务人员姓名
+     */
     public void setOperator(String operator) {
         this.operator = operator;
     }
 
+    /**
+     * 获取实际经办业务时间。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>新增未指定时返回 {@code null}，由 Service 层补齐当前系统时间；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial}（判空补齐并同步至 {@code StockOut.setOutTime}）与
+     *       {@code returnMaterial}（判空补齐）；MyBatis 在 {@code insertEduMaterialRecord} 读取；
+     *       Jackson（按 {@code @JsonFormat}）与 {@code ExcelUtil} 格式化输出。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.operateTime}。</li>
+     *   <li>下游交互：映射 {@code edu_material_record.operate_time}，并同步至 {@code edu_stock_out.out_time}。</li>
+     *   <li>返回流向：作为领退时间展示、出库时间同步及报表按日/月时间区间统计依据。</li>
+     * </ul>
+     *
+     * @return 经办业务时间（{@link Date}），未补齐前可能为 {@code null}
+     */
     public Date getOperateTime() {
         return operateTime;
     }
 
+    /**
+     * 设置实际经办业务时间。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null}（保存前若为空将自动赋 {@code DateUtils.getNowDate()}）；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 与 {@code returnMaterial} 缺省补齐；
+     *       Jackson 按 {@code yyyy-MM-dd HH:mm:ss} 反序列化注入；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.operateTime}。</li>
+     *   <li>下游交互：写入 {@code edu_material_record.operate_time}。</li>
+     *   <li>返回流向：无返回值（{@code void}），确定本笔领退业务的记账时间。</li>
+     * </ul>
+     *
+     * @param operateTime 经办业务时间，可为 {@code null}
+     */
     public void setOperateTime(Date operateTime) {
         this.operateTime = operateTime;
     }
 
+    /**
+     * 获取领退单据业务状态编码。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>字典值 {@code "0"}（正常）/{@code "1"}（已撤销）；未赋值时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.cancelRecord} 读取 {@code "1".equals(record.getStatus())} 防止重复撤销；
+     *       MyBatis 在 {@code insertEduMaterialRecord} / {@code updateEduMaterialRecord} 读取；{@code ExcelUtil} 转换中文导出。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.status}。</li>
+     *   <li>下游交互：映射 {@code edu_material_record.status}（看板与报表均仅统计 {@code status = '0'} 的有效单据）。</li>
+     *   <li>返回流向：用于幂等防重撤销判断、前端状态标签展示及台账导出。</li>
+     * </ul>
+     *
+     * @return 单据状态编码（{@code "0"}=正常，{@code "1"}=已撤销），可为 {@code null}
+     */
     public String getStatus() {
         return status;
     }
 
+    /**
+     * 设置领退单据业务状态编码。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解（撤销事务由 {@code cancelRecord} 管理）。</p>
+     * <p><b>边界与异常：</b>新增由 Service 强制置为 {@code "0"}，撤销由 {@code cancelRecord} 置为 {@code "1"}；方法本身不抛异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} / {@code returnMaterial} 置为 {@code "0"}；
+     *       {@code cancelRecord} 置为 {@code "1"} 后调用 {@code updateEduMaterialRecord}；MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.status}。</li>
+     *   <li>下游交互：写入或更新 {@code edu_material_record.status}。</li>
+     *   <li>返回流向：无返回值（{@code void}），驱动单据在“正常”与“已撤销”状态间流转。</li>
+     * </ul>
+     *
+     * @param status 单据状态编码（{@code "0"}=正常，{@code "1"}=已撤销）
+     */
     public void setStatus(String status) {
         this.status = status;
     }
 
+    /**
+     * 获取逻辑删除标志编码。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>字典值 {@code "0"}（未删除）/{@code "2"}（已删除）；未设置时返回 {@code null}；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：MyBatis 在 {@code insertEduMaterialRecord} 与 {@code updateEduMaterialRecord} 读取 {@code #{delFlag}}；
+     *       Jackson 序列化响应时读取。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.delFlag}。</li>
+     *   <li>下游交互：映射数据库表 {@code edu_material_record.del_flag}。</li>
+     *   <li>返回流向：用于持久化记录存活状态，所有查询固定过滤 {@code del_flag = '0'}。</li>
+     * </ul>
+     *
+     * @return 逻辑删除标志（{@code "0"}=正常，{@code "2"}=已删除），可为 {@code null}
+     */
     public String getDelFlag() {
         return delFlag;
     }
 
+    /**
+     * 设置逻辑删除标志编码。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>新增场景下由 Service 强制置为 {@code "0"}；方法本身不抛异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 与 {@code returnMaterial} 显式置为 {@code "0"}；
+     *       MyBatis 结果映射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.delFlag}。</li>
+     *   <li>下游交互：写入或更新 {@code edu_material_record.del_flag}。</li>
+     *   <li>返回流向：无返回值（{@code void}），维护主记录软删除标记。</li>
+     * </ul>
+     *
+     * @param delFlag 逻辑删除标志（{@code "0"}=正常，{@code "2"}=已删除）
+     */
     public void setDelFlag(String delFlag) {
         this.delFlag = delFlag;
     }
 
+    /**
+     * 获取本次领退单据包含的物资明细列表（非表聚合字段）。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性读取方法，无事务、权限及参数校验注解（非空及明细合法性校验在 Service 层执行）。</p>
+     * <p><b>边界与异常：</b>列表分页查询（{@code GET /edu/material/list}）不加载明细，此字段为 {@code null}；
+     * 发起发放/回收时若为 {@code null} 或空集合，Service 将抛出 {@code ServiceException}；本方法不抛异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialRecordServiceImpl.grantMaterial} 与 {@code returnMaterial} 遍历校验物资、
+     *       计算总件数、扣减/回加库存并批量写入明细表；Jackson 在 {@code GET /edu/material/{recordId}} 序列化详情时读取。</li>
+     *   <li>内部依赖：直接读取实例字段 {@code this.itemList}。</li>
+     *   <li>下游交互：关联从表 {@code edu_material_record_item}（经 {@code EduMaterialRecordItemMapper.batchInsertRecordItems} 落库），
+     *       同时联动 {@code edu_goods} 库存更新与 {@code edu_stock_out_item} 出库明细生成。</li>
+     *   <li>返回流向：驱动主从事务中的明细落库与库存增减，或在单据详情接口中完整返回前端渲染物品清单。</li>
+     * </ul>
+     *
+     * @return 领退物资明细列表（{@code List<EduMaterialRecordItem>}），列表查询或未装配时可能为 {@code null}
+     */
     public List<EduMaterialRecordItem> getItemList() {
         return itemList;
     }
 
+    /**
+     * 设置本次领退单据包含的物资明细列表（非表聚合字段）。
+     * <p><b>事务/权限/参数校验：</b>纯实体属性写入方法，无事务、权限及参数校验注解。</p>
+     * <p><b>边界与异常：</b>允许传入 {@code null} 或空列表；不抛出异常。</p>
+     *
+     * <p><b>【调用链路】</b></p>
+     * <ul>
+     *   <li>上游调用方：{@code EduMaterialController#getInfo}（{@code GET /edu/material/{recordId}}）→
+     *       {@code EduMaterialRecordServiceImpl.selectEduMaterialRecordById} 查询明细后显式调用 {@code record.setItemList(items)}；
+     *       Jackson 在 {@code POST /edu/material/grant} / {@code /recovery} 反序列化请求体 JSON 时反射注入。</li>
+     *   <li>内部依赖：直接赋值实例字段 {@code this.itemList}。</li>
+     *   <li>下游交互：数据来自 {@code EduMaterialRecordItemMapper.selectItemsByRecordId} 查询结果或前端提交请求体，不直接映射到主表列。</li>
+     *   <li>返回流向：无返回值（{@code void}），完成主单与明细集合的内存聚合装配。</li>
+     * </ul>
+     *
+     * @param itemList 领退物资明细列表（{@code List<EduMaterialRecordItem>}），可为 {@code null}
+     */
     public void setItemList(List<EduMaterialRecordItem> itemList) {
         this.itemList = itemList;
     }

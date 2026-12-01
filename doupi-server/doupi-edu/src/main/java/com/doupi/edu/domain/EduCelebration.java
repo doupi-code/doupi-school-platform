@@ -32,7 +32,7 @@ import com.doupi.common.core.domain.BaseEntity;
  * <ul>
  *     <li>上游调用方：
  *         <ul>
- *             <li>{@code com.doupi.web.controller.edu.EduCelebrationController}（后台管理接口 {@code /edu/celebration/*}：列表分页、全量查询、详情、新增、修改、模板下载、导出）；</li>
+ *             <li>{@code com.doupi.web.controller.edu.EduCelebrationController}（后台管理接口 {@code /edu/celebration}：列表分页、全量查询、详情、新增、修改、模板下载、导出）；</li>
  *             <li>{@code com.doupi.web.controller.screen.DoupiScreenController}（大屏展示接口 {@code /screen/celebration/list}）；</li>
  *             <li>{@code com.doupi.edu.service.IEduCelebrationService} / {@code com.doupi.edu.service.impl.EduCelebrationServiceImpl}（CRUD、姓名脱敏、提分值与荣誉标签计算、Excel 批量解析入库）。</li>
  *         </ul>

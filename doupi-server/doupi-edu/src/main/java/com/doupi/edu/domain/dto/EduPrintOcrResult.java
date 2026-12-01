@@ -978,519 +978,2834 @@ public class EduPrintOcrResult implements Serializable
      */
     private String msg;
 
+    /**
+     * 获取原始 OCR 识别或汇总后的纯聊天文本内容。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器（接口响应）、单元测试 {@code OcrParseTest} / {@code ChatPrefillRegressionTest}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.rawText}，供前端原文对照或排障展示。</li>
+     * </ul>
+     *
+     * @return 原始文本内容，未设置时为 {@code null}
+     */
     public String getRawText() {
         return rawText;
     }
 
+    /**
+     * 设置原始 OCR 识别或汇总后的纯聊天文本内容。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #rawText}。</li>
+     * </ul>
+     *
+     * @param rawText 原始文本字符串
+     */
     public void setRawText(String rawText) {
         this.rawText = rawText;
     }
 
+    /**
+     * 获取识别出的主时间戳片段。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器、单元测试 {@code OcrParseTest}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.timeSnippet}，供前端预填参考时间。</li>
+     * </ul>
+     *
+     * @return 时间戳片段字符串，未提取到时为 {@code null}
+     */
     public String getTimeSnippet() {
         return timeSnippet;
     }
 
+    /**
+     * 设置识别出的主时间戳片段。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #timeSnippet}。</li>
+     * </ul>
+     *
+     * @param timeSnippet 时间戳片段字符串
+     */
     public void setTimeSnippet(String timeSnippet) {
         this.timeSnippet = timeSnippet;
     }
 
+    /**
+     * 获取提取或匹配到的年级名称。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor}（内部辅助匹配与任务组装）、Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.grade}，预填登记表单年级字段（最终落库 {@code edu_print_record.grade}）。</li>
+     * </ul>
+     *
+     * @return 年级名称（如 {@code "高一"}），未提取到时为 {@code null}
+     */
     public String getGrade() {
         return grade;
     }
 
+    /**
+     * 设置提取或匹配到的年级名称。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#extract} 及教师/班级联动方法；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #grade}。</li>
+     * </ul>
+     *
+     * @param grade 年级名称
+     */
     public void setGrade(String grade) {
         this.grade = grade;
     }
 
+    /**
+     * 获取提取或匹配到的学科名称。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor}（拼接材料名与教师消歧）、Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.subject}。</li>
+     * </ul>
+     *
+     * @return 学科名称（如 {@code "数学"}），未识别时为 {@code null}
+     */
     public String getSubject() {
         return subject;
     }
 
+    /**
+     * 设置提取或匹配到的学科名称。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #subject}。</li>
+     * </ul>
+     *
+     * @param subject 学科名称
+     */
     public void setSubject(String subject) {
         this.subject = subject;
     }
 
+    /**
+     * 获取顶层汇总的印刷份数。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#extract}（计算 {@link #totalPages}）、Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.printCount}，预填表单份数字段（最终落库 {@code edu_print_record.print_count}）。</li>
+     * </ul>
+     *
+     * @return 印刷份数，未识别时为 {@code null}
+     */
     public Long getPrintCount() {
         return printCount;
     }
 
+    /**
+     * 设置顶层汇总的印刷份数。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #printCount}。</li>
+     * </ul>
+     *
+     * @param printCount 印刷份数（正整数，未知时传 {@code null}）
+     */
     public void setPrintCount(Long printCount) {
         this.printCount = printCount;
     }
 
+    /**
+     * 获取顶层汇总的每份页数/张数。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#extract}、Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.pageCount}，预填表单页数字段（最终落库 {@code edu_print_record.page_count}）。</li>
+     * </ul>
+     *
+     * @return 每份页数，未识别时为 {@code null}
+     */
     public Long getPageCount() {
         return pageCount;
     }
 
+    /**
+     * 设置顶层汇总的每份页数/张数。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #pageCount}。</li>
+     * </ul>
+     *
+     * @param pageCount 每份页数（正整数，未知时传 {@code null}）
+     */
     public void setPageCount(Long pageCount) {
         this.pageCount = pageCount;
     }
 
+    /**
+     * 获取顶层汇总的印刷方式字典值。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor}、Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.printSide}，预填表单单双面字段（最终落库 {@code edu_print_record.print_side}）。</li>
+     * </ul>
+     *
+     * @return 印刷方式（{@code "1"} 单页印刷，{@code "2"} 双页印刷，未知时为 {@code null}）
+     */
     public String getPrintSide() {
         return printSide;
     }
 
+    /**
+     * 设置顶层汇总的印刷方式字典值。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #printSide}。</li>
+     * </ul>
+     *
+     * @param printSide 印刷方式（{@code "1"} 单页印刷，{@code "2"} 双页印刷，允许 {@code null}）
+     */
     public void setPrintSide(String printSide) {
         this.printSide = printSide;
     }
 
+    /**
+     * 获取预计消耗总纸张数。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.totalPages} 供前端预览耗纸估算。</li>
+     * </ul>
+     *
+     * @return 预计消耗总纸张数，未计算时为 {@code null}
+     */
     public Long getTotalPages() {
         return totalPages;
     }
 
+    /**
+     * 设置预计消耗总纸张数。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #totalPages}。</li>
+     * </ul>
+     *
+     * @param totalPages 预计消耗总纸张数
+     */
     public void setTotalPages(Long totalPages) {
         this.totalPages = totalPages;
     }
 
+    /**
+     * 获取提取的纸张规格类型。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor}（联动匹配库存纸张耗材）、Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.paperType}，预填表单纸张规格（最终落库 {@code edu_print_record.paper_type}）。</li>
+     * </ul>
+     *
+     * @return 纸张规格（如 {@code "A4"}、{@code "A3"}、{@code "8K"}、{@code "16K"}），未知时为 {@code null}
+     */
     public String getPaperType() {
         return paperType;
     }
 
+    /**
+     * 设置提取的纸张规格类型。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #paperType}。</li>
+     * </ul>
+     *
+     * @param paperType 纸张规格类型
+     */
     public void setPaperType(String paperType) {
         this.paperType = paperType;
     }
 
+    /**
+     * 获取匹配到的用纸物品主键 ID。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor}（构建子任务默认纸张 ID）、Jackson 序列化器；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.paperGoodsId}（最终关联 {@code edu_print_record.paper_goods_id} / {@code edu_goods.goods_id}）。</li>
+     * </ul>
+     *
+     * @return 用纸物品 ID，未匹配到库存物品时为 {@code null}
+     */
     public Long getPaperGoodsId() {
         return paperGoodsId;
     }
 
+    /**
+     * 设置匹配到的用纸物品主键 ID。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#matchPaperGoods}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #paperGoodsId}。</li>
+     * </ul>
+     *
+     * @param paperGoodsId 用纸物品 ID
+     */
     public void setPaperGoodsId(Long paperGoodsId) {
         this.paperGoodsId = paperGoodsId;
     }
 
+    /**
+     * 获取匹配到的用纸物品名称。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor}、Jackson 序列化器；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.paperGoodsName} 供前端下拉框回显。</li>
+     * </ul>
+     *
+     * @return 用纸物品名称，未匹配时为 {@code null}
+     */
     public String getPaperGoodsName() {
         return paperGoodsName;
     }
 
+    /**
+     * 设置匹配到的用纸物品名称。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#matchPaperGoods}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #paperGoodsName}。</li>
+     * </ul>
+     *
+     * @param paperGoodsName 用纸物品名称
+     */
     public void setPaperGoodsName(String paperGoodsName) {
         this.paperGoodsName = paperGoodsName;
     }
 
+    /**
+     * 获取匹配到的申请教师主键 ID。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor}、Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.teacherId}（最终落库 {@code edu_print_record.teacher_id}）。</li>
+     * </ul>
+     *
+     * @return 申请教师 ID，未唯一匹配时为 {@code null}
+     */
     public Long getTeacherId() {
         return teacherId;
     }
 
+    /**
+     * 设置匹配到的申请教师主键 ID。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#matchTeacher}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #teacherId}。</li>
+     * </ul>
+     *
+     * @param teacherId 申请教师 ID
+     */
     public void setTeacherId(Long teacherId) {
         this.teacherId = teacherId;
     }
 
+    /**
+     * 获取匹配到的申请教师姓名。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor}、Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.teacherName} 供前端回显。</li>
+     * </ul>
+     *
+     * @return 申请教师姓名，未匹配时为 {@code null}
+     */
     public String getTeacherName() {
         return teacherName;
     }
 
+    /**
+     * 设置匹配到的申请教师姓名。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#matchTeacher}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #teacherName}。</li>
+     * </ul>
+     *
+     * @param teacherName 申请教师姓名
+     */
     public void setTeacherName(String teacherName) {
         this.teacherName = teacherName;
     }
 
+    /**
+     * 获取匹配或提取的班级主键 ID。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor}、Jackson 序列化器；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.classId}（最终落库 {@code edu_print_record.class_id}）。</li>
+     * </ul>
+     *
+     * @return 班级 ID，未匹配到班级库记录时为 {@code null}
+     */
     public Long getClassId() {
         return classId;
     }
 
+    /**
+     * 设置匹配或提取的班级主键 ID。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#matchClass}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #classId}。</li>
+     * </ul>
+     *
+     * @param classId 班级 ID
+     */
     public void setClassId(Long classId) {
         this.classId = classId;
     }
 
+    /**
+     * 获取匹配或提取的班级名称。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor}、Jackson 序列化器；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.className}（最终落库 {@code edu_print_record.class_name}）。</li>
+     * </ul>
+     *
+     * @return 班级名称，未识别时为 {@code null}
+     */
     public String getClassName() {
         return className;
     }
 
+    /**
+     * 设置匹配或提取的班级名称。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#matchClass}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #className}。</li>
+     * </ul>
+     *
+     * @param className 班级名称
+     */
     public void setClassName(String className) {
         this.className = className;
     }
 
+    /**
+     * 获取顶层主印刷材料名称。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#extract}（判空兜底检查）、Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.printName}（最终落库 {@code edu_print_record.print_name}）。</li>
+     * </ul>
+     *
+     * @return 印刷材料名称，未识别时为 {@code null}
+     */
     public String getPrintName() {
         return printName;
     }
 
+    /**
+     * 设置顶层主印刷材料名称。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract} / {@code assemblePrintName}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #printName}。</li>
+     * </ul>
+     *
+     * @param printName 印刷材料名称
+     */
     public void setPrintName(String printName) {
         this.printName = printName;
     }
 
+    /**
+     * 获取颜色类别（带空值安全兜底，确保永不返回 {@code null}）。
+     * <p>
+     * 核心逻辑：若外部或反序列化将 {@link #colorCategory} 显式置为 {@code null}，统一兜底返回默认业务值 {@code "黑白"}，
+     * 避免前端颜色选择器出现未选中空态或后续统计口径缺失。<br>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器（输出 JSON 字段 {@code colorCategory}）、业务调用方及单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.colorCategory}（最终落库 {@code edu_print_record.color_category}）。</li>
+     * </ul>
+     *
+     * @return 非空颜色类别，通常为 {@code "黑白"} 或 {@code "彩色"}；字段为 {@code null} 时兜底返回 {@code "黑白"}
+     */
     public String getColorCategory() {
+        // 防止反序列化或外部 setter 传入 null 导致前端颜色下拉框失焦，校园文印默认绝大多数为黑白印刷
         return colorCategory != null ? colorCategory : "黑白";
     }
 
+    /**
+     * 设置颜色类别。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：业务解析器或 JSON 反序列化器；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #colorCategory}（即使传入 {@code null}，读取时仍由 {@link #getColorCategory()} 兜底为 {@code "黑白"}）。</li>
+     * </ul>
+     *
+     * @param colorCategory 颜色类别（推荐 {@code "黑白"} / {@code "彩色"}）
+     */
     public void setColorCategory(String colorCategory) {
         this.colorCategory = colorCategory;
     }
 
+    /**
+     * 获取文印用途说明。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器、前端表单预填消费方；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.printPurpose}（最终落库 {@code edu_print_record.print_purpose}）。</li>
+     * </ul>
+     *
+     * @return 文印用途字符串，未提取到时为 {@code null}
+     */
     public String getPrintPurpose() {
         return printPurpose;
     }
 
+    /**
+     * 设置文印用途说明。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：解析器或 JSON 反序列化器；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #printPurpose}。</li>
+     * </ul>
+     *
+     * @param printPurpose 文印用途说明
+     */
     public void setPrintPurpose(String printPurpose) {
         this.printPurpose = printPurpose;
     }
 
+    /**
+     * 获取文印用途说明的兼容别名 Getter（映射至 {@link #printPurpose}）。
+     * <p>
+     * 兼容说明：保留 {@code purpose} 属性名访问器，确保 Jackson 序列化 JSON 时同时输出 {@code printPurpose} 与 {@code purpose} 两个字段，
+     * 向下兼容旧版前端表单或外部调用方读取 {@code purpose} 字段。<br>
+     * 事务/权限/校验：无（纯 DTO 别名 Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器及依赖旧字段名 {@code purpose} 的调用方；</li>
+     *   <li>内部依赖：直接返回底层字段 {@link #printPurpose}；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.purpose} 兼容属性。</li>
+     * </ul>
+     *
+     * @return 文印用途说明，与 {@link #getPrintPurpose()} 返回值完全一致
+     */
     public String getPurpose() {
         return printPurpose;
     }
 
+    /**
+     * 设置文印用途说明的兼容别名 Setter（同步写入 {@link #printPurpose}）。
+     * <p>
+     * 兼容说明：当反序列化请求体或旧版调用方仅传入 {@code purpose} 时，将其统一写入规范字段 {@link #printPurpose}。<br>
+     * 事务/权限/校验：无（纯 DTO 别名 Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 反序列化器及旧字段名调用方；</li>
+     *   <li>内部依赖：写入底层字段 {@link #printPurpose}；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，更新 {@link #printPurpose}。</li>
+     * </ul>
+     *
+     * @param purpose 文印用途说明
+     */
     public void setPurpose(String purpose) {
         this.printPurpose = purpose;
     }
 
+    /**
+     * 获取特殊装订与排版备注说明。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.remark}（最终落库 {@code edu_print_record.remark}）。</li>
+     * </ul>
+     *
+     * @return 备注说明文本，无特殊说明时为 {@code null}
+     */
     public String getRemark() {
         return remark;
     }
 
+    /**
+     * 设置特殊装订与排版备注说明。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #remark}。</li>
+     * </ul>
+     *
+     * @param remark 备注说明文本
+     */
     public void setRemark(String remark) {
         this.remark = remark;
     }
 
+    /**
+     * 获取本次解析是否成功的标志。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器、单元测试 {@code ChatPrefillRegressionTest} / {@code EduPrintExtraPaperAndWechatImportTest}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.success}，前端据此决定是否弹出预填确认抽屉或提示失败。</li>
+     * </ul>
+     *
+     * @return 是否成功识别（默认 {@code true}；空输入、异常或未发现任何需求时为 {@code false}）
+     */
     public Boolean getSuccess() {
         return success;
     }
 
+    /**
+     * 设置本次解析是否成功的标志。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintRecordController#textParse}、{@code EduOcrServiceImpl#parseScreenshot}、{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #success}。</li>
+     * </ul>
+     *
+     * @param success 成功标志
+     */
     public void setSuccess(Boolean success) {
         this.success = success;
     }
 
+    /**
+     * 获取识别结果提示或错误消息。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.msg}，供前端弹出提示条。</li>
+     * </ul>
+     *
+     * @return 提示或错误消息文本，未设置时为 {@code null}
+     */
     public String getMsg() {
         return msg;
     }
 
+    /**
+     * 设置识别结果提示或错误消息。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintRecordController#textParse}、{@code EduOcrServiceImpl#parseScreenshot}、{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #msg}。</li>
+     * </ul>
+     *
+     * @param msg 提示或错误消息文本
+     */
     public void setMsg(String msg) {
         this.msg = msg;
     }
 
+    /**
+     * 获取识别出的所有相关文档/材料文件名列表。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.documentList}，供前端汇总展示附件文件名清单。</li>
+     * </ul>
+     *
+     * @return 原始文档文件名列表（默认非空 {@code ArrayList}，被显式设为 {@code null} 时返回 {@code null}）
+     */
     public java.util.List<String> getDocumentList() {
         return documentList;
     }
 
+    /**
+     * 设置识别出的所有相关文档/材料文件名列表。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #documentList}。</li>
+     * </ul>
+     *
+     * @param documentList 文档文件名列表
+     */
     public void setDocumentList(java.util.List<String> documentList) {
         this.documentList = documentList;
     }
 
+    /**
+     * 获取申请教师是否已在档案库匹配确认的标志。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.teacherMatched}，决定前端是否高亮提示用户手动选择教师。</li>
+     * </ul>
+     *
+     * @return 是否已匹配确认（默认 {@code false}）
+     */
     public Boolean getTeacherMatched() {
         return teacherMatched;
     }
 
+    /**
+     * 设置申请教师是否已在档案库匹配确认的标志。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduPrintIntentExtractor#matchTeacher}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #teacherMatched}。</li>
+     * </ul>
+     *
+     * @param teacherMatched 是否已匹配确认
+     */
     public void setTeacherMatched(Boolean teacherMatched) {
         this.teacherMatched = teacherMatched;
     }
 
+    /**
+     * 获取识别出的多任务/多天印刷任务清单。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduOcrServiceImpl#matchTeachersForTasks} / {@code checkExistingRecordsAndArrangeQueue}、{@code WechatExportStructuredParser#parse}、Jackson 序列化器、单元测试；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：供服务层遍历执行教师匹配与历史单据查重，最终输出至响应 JSON 的 {@code data.taskList} 供前端逐条核对批量登记。</li>
+     * </ul>
+     *
+     * @return 印刷任务项列表（默认初始化为空列表）
+     */
     public java.util.List<PrintTaskItem> getTaskList() {
         return taskList;
     }
 
+    /**
+     * 设置识别出的多任务/多天印刷任务清单。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #taskList}。</li>
+     * </ul>
+     *
+     * @param taskList 印刷任务项列表
+     */
     public void setTaskList(java.util.List<PrintTaskItem> taskList) {
         this.taskList = taskList;
     }
 
+    /**
+     * 获取首个未登记且未跳过任务的队列索引。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Getter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：Jackson 序列化器、单元测试 {@code EduPrintExtraPaperAndWechatImportTest}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：输出至响应 JSON 的 {@code data.firstUnregisteredIndex}，前端打开批量登记工作台时自动定位并聚焦该索引对应的任务卡片。</li>
+     * </ul>
+     *
+     * @return 0 基任务索引（默认为 {@code 0}；若前端或特定逻辑标记全部已登记时约定为 {@code -1}）
+     */
     public Integer getFirstUnregisteredIndex() {
         return firstUnregisteredIndex;
     }
 
+    /**
+     * 设置首个未登记且未跳过任务的队列索引。
+     * <p>
+     * 事务/权限/校验：无（纯 DTO Setter）。
+     * </p>
+     *
+     * <h4>【调用链路】</h4>
+     * <ul>
+     *   <li>上游调用方：{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}、{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}；</li>
+     *   <li>内部依赖：无；</li>
+     *   <li>下游交互：无；</li>
+     *   <li>返回流向：无返回值，写入 {@link #firstUnregisteredIndex}。</li>
+     * </ul>
+     *
+     * @param firstUnregisteredIndex 0 基任务索引（或全部已登记时为 {@code -1}）
+     */
     public void setFirstUnregisteredIndex(Integer firstUnregisteredIndex) {
         this.firstUnregisteredIndex = firstUnregisteredIndex;
     }
 
-    /** 识别出的所有多任务/多天印刷任务清单 */
+    /**
+     * 识别出的所有多任务/多天/多会话印刷任务清单（默认初始化为空列表，避免空指针）。
+     * <p>
+     * 非数据库字段；每条 {@link PrintTaskItem} 对应前端批量核对队列中的一张候选印刷登记卡片。
+     * </p>
+     */
     private java.util.List<PrintTaskItem> taskList = new java.util.ArrayList<>();
 
-    /** 首个未登记任务的索引（若全部已登记，为 -1） */
+    /**
+     * 首个未登记且未跳过任务在 {@link #taskList} 中的 0 基索引（默认 {@code 0}；按约定全部已登记时可设为 {@code -1}）。
+     * <p>
+     * 非数据库字段；由 {@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue} 结合 {@code edu_print_record} 判重后计算回填，用于前端默认聚焦第一条待办任务。
+     * </p>
+     */
     private Integer firstUnregisteredIndex = 0;
 
     /**
-     * 单个印刷任务项（用于多天记录、多文件多次印刷的分解与排重）
+     * 单个候选印刷任务项 DTO（用于多天记录、多会话、多文件多次印刷的拆解、证据溯源与历史排重）。
+     * <p>
+     * 所属模块：doupi-edu（教务文印管理模块）<br>
+     * 所属分层：Entity/Domain/DTO/VO（嵌套数据传输对象）
+     * </p>
+     *
+     * <h3>核心职责与业务定位</h3>
+     * <ul>
+     *   <li>代表一次解析产出的单条待核对印刷任务，与最终提交的 {@code EduPrintRecord}（表 {@code edu_print_record}）字段一一映射；</li>
+     *   <li>保存来源会话/消息溯源信息（{@link #sourceConversationId}、{@link #sourceMessageId}、{@link #sourceMessageIds}）与字段级证据映射 {@link #fieldEvidence}，
+     *       确保前端可以精准定位每个预填字段出自哪一条聊天消息；</li>
+     *   <li>严格隔离“微信本地导出相对路径（{@link #exportMediaUrl} / {@link #attachmentRelativePath}）”与“已上传服务端原稿 URL（{@link #attachment}）”，
+     *       防止前端将本地路径误判为已上传而跳过文件上传；</li>
+     *   <li>承载历史查重结果（{@link #alreadyRegistered}、{@link #existingPrintId}、{@link #existingRecordDesc}）、人工复核提示 {@link #reviewReasons}
+     *       及操作状态控制（{@link #skipped}、{@link #reprintConfirmed}），避免同一微信消息重复登记扣减库存。</li>
+     * </ul>
+     *
+     * <h3>【调用总览】</h3>
+     * <ul>
+     *   <li><b>上游构造方</b>：{@code ChatPrefillParser#parse} / {@code create}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+     *   <li><b>加工与补全方</b>：{@code WechatExportStructuredParser#parse}（回填会话信息与发送人）、{@code EduOcrServiceImpl#matchTeachersForTasks}（查询 {@code edu_teacher} 匹配教师档案）、
+     *       {@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（查询 {@code edu_print_record} 执行精确/同名判重并复用历史已上传附件）；</li>
+     *   <li><b>下游消费方</b>：经 {@code EduPrintRecordController} 返回前端工作台，人工确认后转换为 {@code EduPrintRecord} 提交保存至 {@code edu_print_record}。</li>
+     * </ul>
      */
     public static class PrintTaskItem implements Serializable 
     {
+        /** Java 序列化版本 UID */
         private static final long serialVersionUID = 1L;
 
+        /**
+         * 当前解析批次内的候选任务唯一 ID（通常由 {@code "task-" + 触发消息局部ID} 组成，如 {@code "task-m0"}）。
+         * <p>
+         * 非数据库字段；供前端列表渲染 {@code key}、任务切换与本地状态管理使用。
+         * </p>
+         */
         private String taskId;
+
+        /**
+         * 获取候选任务唯一 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、单元测试 {@code ChatPrefillRegressionTest}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至响应 JSON 的 {@code data.taskList[*].taskId}。</li>
+         * </ul>
+         *
+         * @return 候选任务唯一 ID，未初始化时为 {@code null}
+         */
         public String getTaskId() { return taskId; }
+
+        /**
+         * 设置候选任务唯一 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#create}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #taskId}。</li>
+         * </ul>
+         *
+         * @param value 候选任务唯一 ID
+         */
         public void setTaskId(String value) { this.taskId = value; }
+
+        /**
+         * 触发本印刷任务的聊天发送人显示名（在非“文件传输助手”会话中，若原发送人为 {@code "我"} 则由 {@code WechatExportStructuredParser} 回退为对方会话名）。
+         * <p>
+         * 非数据库直接字段；用于 {@code EduOcrServiceImpl#matchTeachersForTasks} 唯一匹配 {@code edu_teacher.teacher_name}。
+         * </p>
+         */
         private String sender;
+
+        /**
+         * 获取触发任务的发送人显示名。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code WechatExportStructuredParser#parse}、{@code EduOcrServiceImpl#matchTeachersForTasks}、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：用于自动匹配教师并展示在任务卡片头部。</li>
+         * </ul>
+         *
+         * @return 发送人显示名，未提取到时为 {@code null}
+         */
         public String getSender() { return sender; }
+
+        /**
+         * 设置触发任务的发送人显示名。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#create}、{@code WechatExportStructuredParser#parse}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #sender}。</li>
+         * </ul>
+         *
+         * @param value 发送人显示名
+         */
         public void setSender(String value) { this.sender = value; }
+
+        /**
+         * 构成该印刷任务的所有关联源消息局部 ID 列表（元素对应 {@link SourceMessage#id}，按出现顺序去重保存）。
+         * <p>
+         * 非数据库字段；用于前端点击任务卡片时高亮对应的多条聊天消息，并由 {@code ChatPrefillParser} 聚合推导 {@link #sourceMessageId}。
+         * </p>
+         */
         private java.util.List<String> sourceMessageIds;
+
+        /**
+         * 获取关联源消息局部 ID 列表。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse} / {@code evidence}、Jackson 序列化器、单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code sourceMessageIds} 供前端定位原文消息。</li>
+         * </ul>
+         *
+         * @return 源消息局部 ID 列表，未初始化时可能为 {@code null}
+         */
         public java.util.List<String> getSourceMessageIds() { return sourceMessageIds; }
+
+        /**
+         * 设置关联源消息局部 ID 列表。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#create}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #sourceMessageIds}。</li>
+         * </ul>
+         *
+         * @param value 源消息局部 ID 列表
+         */
         public void setSourceMessageIds(java.util.List<String> value) { this.sourceMessageIds = value; }
+
+        /**
+         * 字段级证据溯源映射（Key 为字段名，如 {@code "printName"}、{@code "printCount"}、{@code "printSide"}、{@code "pageCount"}、{@code "paperType"}、{@code "remark"}、{@code "instruction"}；
+         * Value 为提取出该字段值的 {@link SourceMessage#id} 列表）。
+         * <p>
+         * 非数据库字段；供前端实现“点击某个预填项定位到对应聊天语句”的可解释性核对交互。
+         * </p>
+         */
         private java.util.Map<String, java.util.List<String>> fieldEvidence;
+
+        /**
+         * 获取字段级证据溯源映射。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#evidence}、Jackson 序列化器、单元测试 {@code ChatPrefillRegressionTest}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code fieldEvidence} 供前端字段级证据高亮。</li>
+         * </ul>
+         *
+         * @return 字段名到源消息 ID 列表的映射，未初始化时可能为 {@code null}
+         */
         public java.util.Map<String, java.util.List<String>> getFieldEvidence() { return fieldEvidence; }
+
+        /**
+         * 设置字段级证据溯源映射。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#create}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #fieldEvidence}。</li>
+         * </ul>
+         *
+         * @param value 字段名到源消息 ID 列表的映射
+         */
         public void setFieldEvidence(java.util.Map<String, java.util.List<String>> value) { this.fieldEvidence = value; }
+
+        /**
+         * 需要人工复核的原因提示列表（例如：{@code "份数未知"}、{@code "页数未知"}、{@code "单双面未知"}、{@code "附件缺失"}、
+         * {@code "指令关联存在歧义，请确认对应材料"}、{@code "该聊天消息已登记，如需再次提交请选择重印"}、{@code "疑似已有同名登记，请确认不是重复登记"} 等）。
+         * <p>
+         * 非数据库字段；列表非空时前端对任务卡片展示醒目复核标签，引导文印员重点核对。
+         * </p>
+         */
         private java.util.List<String> reviewReasons;
+
+        /**
+         * 获取人工复核原因提示列表。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}、Jackson 序列化器、单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code reviewReasons} 驱动前端告警与核对清单展示。</li>
+         * </ul>
+         *
+         * @return 人工复核原因列表，未初始化时可能为 {@code null}
+         */
         public java.util.List<String> getReviewReasons() { return reviewReasons; }
+
+        /**
+         * 设置人工复核原因提示列表。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#create}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #reviewReasons}。</li>
+         * </ul>
+         *
+         * @param value 人工复核原因列表
+         */
         public void setReviewReasons(java.util.List<String> value) { this.reviewReasons = value; }
+
+        /**
+         * 任务原稿附件当前状态枚举值。
+         * <p>
+         * 枚举取值说明：
+         * <ul>
+         *   <li>{@code "ready"}：微信本地导出目录中存在有效媒体文件（{@link #exportMediaUrl} 非空且未缺失），待前端读取上传至学校服务器；</li>
+         *   <li>{@code "available"}：已复用历史同名有效登记记录的服务端原稿附件链接（{@link #attachment} 已填充，无需重复上传）；</li>
+         *   <li>{@code "missing"}：缺少原稿文件或本地导出失败/未下载（默认值，需人工补传）。</li>
+         * </ul>
+         * </p>
+         */
         private String attachmentStatus;
+
+        /**
+         * 获取任务原稿附件状态枚举值。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、单元测试 {@code EduPrintExtraPaperAndWechatImportTest}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code attachmentStatus}，前端据此决定自动上传本地导出文件、直接复用已有附件或提示缺失。</li>
+         * </ul>
+         *
+         * @return 附件状态（{@code "ready"} / {@code "available"} / {@code "missing"}）
+         */
         public String getAttachmentStatus() { return attachmentStatus; }
+
+        /**
+         * 设置任务原稿附件状态枚举值。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#create} / {@code parse}、{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（复用历史附件时设为 {@code "available"}）；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #attachmentStatus}。</li>
+         * </ul>
+         *
+         * @param value 附件状态（{@code "ready"} / {@code "available"} / {@code "missing"}）
+         */
         public void setAttachmentStatus(String value) { this.attachmentStatus = value; }
+
+        /**
+         * 来源微信导出会话唯一 ID。
+         * <p>
+         * 对应数据库字段：{@code edu_print_record.source_conversation_id}；在 {@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue} 中用于按会话批量查询历史登记并精确判重。
+         * </p>
+         */
         private String sourceConversationId;
+
+        /**
+         * 获取来源微信导出会话唯一 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（查询 {@code edu_print_record}）、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：间接作为 {@code EduPrintRecordMapper#selectEduPrintRecordList} 查询条件；</li>
+         *   <li>返回流向：提交登记时透传为 {@code EduPrintRecord.sourceConversationId} 落库。</li>
+         * </ul>
+         *
+         * @return 来源会话 ID，非结构化导入场景为 {@code null}
+         */
         public String getSourceConversationId() { return sourceConversationId; }
+
+        /**
+         * 设置来源微信导出会话唯一 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#create} / {@code parse}、{@code WechatExportStructuredParser#parse}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #sourceConversationId}。</li>
+         * </ul>
+         *
+         * @param value 来源会话 ID
+         */
         public void setSourceConversationId(String value) { this.sourceConversationId = value; }
+
+        /**
+         * 来源微信导出会话显示名称（如联系人备注名或群聊名）。
+         * <p>
+         * 非数据库字段；作为 {@code EduOcrServiceImpl#matchTeachersForTasks} 匹配申请教师的备用候选名，并在前端展示来源会话标签。
+         * </p>
+         */
         private String sourceConversationName;
+
+        /**
+         * 获取来源微信导出会话显示名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduOcrServiceImpl#matchTeachersForTasks}、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：用于教师自动匹配与前端卡片来源展示。</li>
+         * </ul>
+         *
+         * @return 来源会话显示名称
+         */
         public String getSourceConversationName() { return sourceConversationName; }
+
+        /**
+         * 设置来源微信导出会话显示名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#create} / {@code parse}、{@code WechatExportStructuredParser#parse}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #sourceConversationName}。</li>
+         * </ul>
+         *
+         * @param value 来源会话显示名称
+         */
         public void setSourceConversationName(String value) { this.sourceConversationName = value; }
+
+        /**
+         * 来源微信主消息稳定标识（优先取文件消息的 {@link SourceMessage#rawMessageId}，无文件消息时以逗号拼接关联消息标识）。
+         * <p>
+         * 对应数据库字段：{@code edu_print_record.source_message_id}；与 {@link #sourceConversationId} 联合作为精确防重复登记的业务键（见 {@code EduOcrServiceImpl#sourceMessageMatches}）。
+         * </p>
+         */
         private String sourceMessageId;
+
+        /**
+         * 获取来源微信主消息稳定标识。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}、Jackson 序列化器、单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：在服务层与 {@code edu_print_record.source_message_id} 做交集比对；</li>
+         *   <li>返回流向：提交登记时透传为 {@code EduPrintRecord.sourceMessageId} 落库。</li>
+         * </ul>
+         *
+         * @return 来源主消息稳定标识
+         */
         public String getSourceMessageId() { return sourceMessageId; }
+
+        /**
+         * 设置来源微信主消息稳定标识。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #sourceMessageId}。</li>
+         * </ul>
+         *
+         * @param value 来源主消息稳定标识
+         */
         public void setSourceMessageId(String value) { this.sourceMessageId = value; }
+
+        /**
+         * 微信本地导出目录内该任务对应原稿文件的媒体相对路径（来源于 {@link SourceMessage#exportMediaUrl}）。
+         * <p>
+         * 非数据库字段；仅用于前端在用户本地微信导出文件夹中定位文件并触发上传，严禁直接当作服务端附件地址提交入库。
+         * </p>
+         */
         private String exportMediaUrl;
+
+        /**
+         * 获取微信本地导出媒体相对路径。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、单元测试 {@code EduPrintExtraPaperAndWechatImportTest}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code exportMediaUrl}，供前端匹配本地导出目录中的待上传文件。</li>
+         * </ul>
+         *
+         * @return 微信导出媒体相对路径，非微信导出或无文件时为 {@code null}
+         */
         public String getExportMediaUrl() { return exportMediaUrl; }
+
+        /**
+         * 设置微信本地导出媒体相对路径。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #exportMediaUrl}。</li>
+         * </ul>
+         *
+         * @param value 微信导出媒体相对路径
+         */
         public void setExportMediaUrl(String value) { this.exportMediaUrl = value; }
-        /** 已上传到服务器的附件地址（严禁与微信本地导出相对路径 exportMediaUrl 共用字段，防止前端误判已上传而跳过上传） */
+
+        /**
+         * 已上传到学校服务器的原稿附件访问地址（对应数据库字段：{@code edu_print_record.attachment}）。
+         * <p>
+         * 严禁与微信本地导出相对路径 {@link #exportMediaUrl} 共用字段，防止前端误判已上传而跳过上传；
+         * 仅在历史同名有效记录命中秒传复用（{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}）或前端完成真实上传后才应有值。
+         * </p>
+         */
         private String attachment;
+
+        /**
+         * 获取已上传到学校的原稿附件地址。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（判断是否可复用历史附件）、Jackson 序列化器、单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code attachment}，提交登记时直接写入 {@code edu_print_record.attachment}。</li>
+         * </ul>
+         *
+         * @return 服务端原稿附件地址；尚未上传且未复用历史记录时为 {@code null}
+         */
         public String getAttachment() { return attachment; }
+
+        /**
+         * 设置已上传到学校的原稿附件地址。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（同文件复用历史原稿链接）；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #attachment}。</li>
+         * </ul>
+         *
+         * @param value 服务端原稿附件地址
+         */
         public void setAttachment(String value) { this.attachment = value; }
+
+        /**
+         * 相对于微信导出根目录的附件完整相对路径（由会话目录名与 {@link #exportMediaUrl} 拼接规范化得到）。
+         * <p>
+         * 非数据库字段；供前端在整目录导入模式下直接通过 File System API 读取本地文件流。
+         * </p>
+         */
         private String attachmentRelativePath;
+
+        /**
+         * 获取相对于微信导出根目录的附件完整相对路径。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、单元测试 {@code EduPrintExtraPaperAndWechatImportTest}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code attachmentRelativePath} 供前端定位并上传原稿。</li>
+         * </ul>
+         *
+         * @return 附件相对路径，无附件时为 {@code null}
+         */
         public String getAttachmentRelativePath() { return attachmentRelativePath; }
+
+        /**
+         * 设置相对于微信导出根目录的附件完整相对路径。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #attachmentRelativePath}。</li>
+         * </ul>
+         *
+         * @param value 附件相对路径
+         */
         public void setAttachmentRelativePath(String value) { this.attachmentRelativePath = value; }
+
+        /**
+         * 微信导出工具在导出该文件消息时产生的错误信息（如本地缓存缺失、已清理等）。
+         * <p>
+         * 非数据库字段；透传给前端提示文印员该附件未能自动带出，需要手工上传。
+         * </p>
+         */
         private String exportMediaError;
+
+        /**
+         * 获取微信媒体导出错误信息。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code exportMediaError} 展示在前端附件状态栏。</li>
+         * </ul>
+         *
+         * @return 导出错误信息，无错误时为 {@code null}
+         */
         public String getExportMediaError() { return exportMediaError; }
+
+        /**
+         * 设置微信媒体导出错误信息。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #exportMediaError}。</li>
+         * </ul>
+         *
+         * @param value 导出错误信息
+         */
         public void setExportMediaError(String value) { this.exportMediaError = value; }
+
+        /**
+         * 该候选任务是否已被标记跳过（默认 {@code false}；为 {@code true} 时在计算 {@link EduPrintOcrResult#firstUnregisteredIndex} 时忽略且不参与批量提交）。
+         * <p>
+         * 非数据库字段；对应前端工作台的“跳过本次登记”操作状态。
+         * </p>
+         */
         private Boolean skipped = false;
+
+        /**
+         * 获取任务是否已标记跳过。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（筛选首个未登记且未跳过索引）、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：控制待办焦点计算与前端勾选跳过状态。</li>
+         * </ul>
+         *
+         * @return 是否已跳过（默认 {@code false}）
+         */
         public Boolean getSkipped() { return skipped; }
+
+        /**
+         * 设置任务是否已标记跳过。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：前端状态回传或单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #skipped}。</li>
+         * </ul>
+         *
+         * @param value 是否跳过标志
+         */
         public void setSkipped(Boolean value) { this.skipped = value; }
+
+        /**
+         * 当 {@link #alreadyRegistered} 为 {@code true} 时，用户是否已明确确认执行“重印”（默认 {@code false}）。
+         * <p>
+         * 非持久化控制字段（对应提交实体 {@code EduPrintRecord.reprintConfirmed}）；仅当文印员显式点击“选择重印”置为 {@code true} 后，后端新增登记才允许放行相同来源消息的二次入库。
+         * </p>
+         */
         private Boolean reprintConfirmed = false;
+
+        /**
+         * 获取是否已明确确认重印标志。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、单元测试 {@code EduPrintExtraPaperAndWechatImportTest}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code reprintConfirmed}，防止已登记任务在未确认情况下被误提交。</li>
+         * </ul>
+         *
+         * @return 是否已确认重印（默认 {@code false}）
+         */
         public Boolean getReprintConfirmed() { return reprintConfirmed; }
+
+        /**
+         * 设置是否已明确确认重印标志。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（命中已登记时显式重置为 {@code false}）；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #reprintConfirmed}。</li>
+         * </ul>
+         *
+         * @param value 是否确认重印标志
+         */
         public void setReprintConfirmed(Boolean value) { this.reprintConfirmed = value; }
-        /** 纯净印刷材料名称（已剔除科目、年级） */
+
+        /**
+         * 纯净印刷材料名称（已去除文件扩展名与 HTML 空格转义 {@code &#x20;}，或在旧版抽取器中已剔除科目、年级前缀）。
+         * <p>
+         * 对应数据库字段：{@code edu_print_record.print_name}；同时作为同会话/跨会话疑似重复登记的检索关键字。
+         * </p>
+         */
         private String printName;
 
-        /** 原始文档文件名（如 作文训练（2）.doc） */
+        /**
+         * 原始文档文件名（含扩展名，如 {@code "作文训练（2）.doc"}）。
+         * <p>
+         * 非数据库独立列；用于在 {@code ChatPrefillParser} 中判断材料名是否完整（非空时移除“缺少材料名称”复核提示）以及汇聚到顶层 {@link EduPrintOcrResult#documentList}。
+         * </p>
+         */
         private String originalDocName;
 
-        /** 对话中的时间线/时间戳标识（如 "星期四 11:03"、"昨天 15:30"） */
+        /**
+         * 对话中的时间线/时间戳标识（如 {@code "2026-09-15 16:08:00"}、{@code "星期四 11:03"}、{@code "昨天 15:30"}）。
+         * <p>
+         * 非数据库直接列（供前端展示并辅助确定 {@code edu_print_record.print_time}）。
+         * </p>
+         */
         private String timeSnippet;
 
-        /** 申请教师ID */
+        /**
+         * 匹配到的申请教师主键 ID。
+         * <p>
+         * 对应数据库字段：{@code edu_print_record.teacher_id}，关联 {@code edu_teacher.teacher_id}；仅在精确或包含唯一匹配时由服务层填充。
+         * </p>
+         */
         private Long teacherId;
 
-        /** 申请教师姓名 */
+        /**
+         * 匹配到的申请教师姓名（冗余展示字段，关联 {@code edu_teacher.teacher_name}）。
+         */
         private String teacherName;
 
-        /** 教师是否匹配成功 */
+        /**
+         * 当前任务的申请教师是否已在教职工档案库中唯一匹配成功（默认 {@code false}）。
+         * <p>
+         * 非数据库字段；为 {@code false} 时前端引导人工选择教师或改填学生姓名。
+         * </p>
+         */
         private Boolean teacherMatched = false;
 
-        /** 年级 */
+        /**
+         * 适用年级名称（如 {@code "高一"}、{@code "初三"}；当匹配到教师且任务年级为空时可从 {@code edu_teacher.grade} 自动补全）。
+         * <p>
+         * 对应数据库字段：{@code edu_print_record.grade}。
+         * </p>
+         */
         private String grade;
 
-        /** 科目 */
+        /**
+         * 适用学科名称（如 {@code "语文"}、{@code "数学"}；当匹配到教师且任务学科为空时可从 {@code edu_teacher.subject} 自动补全）。
+         * <p>
+         * 非 {@code edu_print_record} 独立列，仅用于前端辅助展示与分类识别。
+         * </p>
+         */
         private String subject;
 
-        /** 班级ID */
+        /**
+         * 匹配或提取的班级主键 ID（对应数据库字段：{@code edu_print_record.class_id}，关联 {@code edu_class.class_id}）。
+         */
         private Long classId;
 
-        /** 班级名称 */
+        /**
+         * 匹配或提取的班级名称（对应数据库字段：{@code edu_print_record.class_name}，关联 {@code edu_class.class_name}）。
+         */
         private String className;
 
-        /** 印刷份数 */
+        /**
+         * 提取的印刷份数（对应数据库字段：{@code edu_print_record.print_count}；未识别时为 {@code null} 并触发 {@code "份数未知"} 复核原因）。
+         */
         private Long printCount;
 
-        /** 每份页数 */
+        /**
+         * 提取的每份页数（对应数据库字段：{@code edu_print_record.page_count}；未识别时为 {@code null}，命中历史同名复用附件时可带出历史页数，否则触发 {@code "页数未知"} 复核原因）。
+         */
         private Long pageCount;
 
-        /** 印刷方式（1单页印刷 2双页印刷） */
+        /**
+         * 提取的印刷方式字典值（对应数据库字段：{@code edu_print_record.print_side}）。
+         * <p>
+         * 字典枚举值：{@code "1"} = 单页印刷（单面），{@code "2"} = 双页印刷（双面/正反面）；未识别时为 {@code null} 并触发 {@code "单双面未知"} 复核原因。
+         * </p>
+         */
         private String printSide;
 
-        /** 颜色类别（黑白 / 彩色） */
+        /**
+         * 颜色类别（对应数据库字段：{@code edu_print_record.color_category}；默认 {@code "黑白"}，可选 {@code "黑白"} / {@code "彩色"}）。
+         */
         private String colorCategory = "黑白";
 
-        /** 文印用途 */
+        /**
+         * 文印用途说明（对应数据库字段：{@code edu_print_record.print_purpose}；同时提供 {@link #getPurpose()} / {@link #setPurpose(String)} 别名访问）。
+         */
         private String printPurpose;
 
-        /** 纸张类型 */
+        /**
+         * 提取的纸张规格类型（对应数据库字段：{@code edu_print_record.paper_type}；常见枚举值 {@code "A3"} / {@code "A4"} / {@code "8K"} / {@code "16K"}，复用历史同名附件时可自动带出）。
+         */
         private String paperType;
 
-        /** 纸张物品ID */
+        /**
+         * 匹配到的纸张耗材物品主键 ID（对应数据库字段：{@code edu_print_record.paper_goods_id}，关联 {@code edu_goods.goods_id}）。
+         */
         private Long paperGoodsId;
 
-        /** 纸张物品名称 */
+        /**
+         * 匹配到的纸张耗材物品名称（冗余展示字段，关联 {@code edu_goods.goods_name}）。
+         */
         private String paperGoodsName;
 
-        /** 是否已经在数据库已有数据中登记过 */
+        /**
+         * 是否已在数据库 {@code edu_print_record} 中通过相同 {@code (sourceConversationId, sourceMessageId)} 有效记录完成登记（默认 {@code false}）。
+         * <p>
+         * 非数据库字段；仅在精确来源匹配时置为 {@code true}（默认阻断自动重复提交，需人工点击重印），单纯同名疑似重复不会置为 {@code true}。
+         * </p>
+         */
         private Boolean alreadyRegistered = false;
 
-        /** 已登记的印刷单据ID */
+        /**
+         * 已登记或疑似重复命中的历史印刷单据主键 ID（对应数据库字段：{@code edu_print_record.print_id}）。
+         * <p>
+         * 用于前端展示历史单据编号并支持跳转查看原单详情。
+         * </p>
+         */
         private Long existingPrintId;
 
-        /** 已登记单据的状态或时间说明 */
+        /**
+         * 已登记或疑似重复命中的历史单据摘要说明（如 {@code "已登记（来源会话与消息匹配）：单据 #123，2026-09-15"} 或 {@code "疑似重复（同联系人已有同名材料）：单据 #123，2026-09-15"}）。
+         * <p>
+         * 非数据库字段；由 {@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue} 拼接生成，供前端直观展示重复依据。
+         * </p>
+         */
         private String existingRecordDesc;
 
+        /**
+         * 获取任务纯净印刷材料名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}（点名匹配材料名）、{@code WechatExportStructuredParser#parse}、{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（同名查重查询 {@code edu_print_record}）、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：间接用于 {@code EduPrintRecordMapper#selectEduPrintRecordList} 按材料名检索；</li>
+         *   <li>返回流向：预填前端印刷名称输入框（最终落库 {@code edu_print_record.print_name}）。</li>
+         * </ul>
+         *
+         * @return 印刷材料名称，未识别时为 {@code null}
+         */
         public String getPrintName() {
             return printName;
         }
 
+        /**
+         * 设置任务纯净印刷材料名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #printName}。</li>
+         * </ul>
+         *
+         * @param printName 印刷材料名称
+         */
         public void setPrintName(String printName) {
             this.printName = printName;
         }
 
+        /**
+         * 获取任务关联的原始文档文件名（含扩展名）。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}（汇聚至 {@link EduPrintOcrResult#documentList}）、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code originalDocName} 供前端展示原文件名。</li>
+         * </ul>
+         *
+         * @return 原始文档文件名，无对应文件消息时为 {@code null}
+         */
         public String getOriginalDocName() {
             return originalDocName;
         }
 
+        /**
+         * 设置任务关联的原始文档文件名（含扩展名）。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #originalDocName}。</li>
+         * </ul>
+         *
+         * @param originalDocName 原始文档文件名
+         */
         public void setOriginalDocName(String originalDocName) {
             this.originalDocName = originalDocName;
         }
 
+        /**
+         * 获取任务在对话中的时间线/时间戳标识。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：同步至顶层 {@link EduPrintOcrResult#timeSnippet} 及任务卡片时间展示。</li>
+         * </ul>
+         *
+         * @return 时间戳字符串，无时间信息时为 {@code null}
+         */
         public String getTimeSnippet() {
             return timeSnippet;
         }
 
+        /**
+         * 设置任务在对话中的时间线/时间戳标识。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#create}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #timeSnippet}。</li>
+         * </ul>
+         *
+         * @param timeSnippet 时间戳标识字符串
+         */
         public void setTimeSnippet(String timeSnippet) {
             this.timeSnippet = timeSnippet;
         }
 
+        /**
+         * 获取匹配到的申请教师主键 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#matchTeachersForTasks}（跳过已有教师 ID 的任务）、{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（作为跨会话查重过滤条件）、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：间接用于 {@code EduPrintRecordMapper#selectEduPrintRecordList} 查询条件；</li>
+         *   <li>返回流向：提交登记时写入 {@code edu_print_record.teacher_id}。</li>
+         * </ul>
+         *
+         * @return 申请教师主键 ID，未唯一匹配时为 {@code null}
+         */
         public Long getTeacherId() {
             return teacherId;
         }
 
+        /**
+         * 设置匹配到的申请教师主键 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#matchTeachersForTasks}（从 {@code edu_teacher} 匹配后回填）、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #teacherId}。</li>
+         * </ul>
+         *
+         * @param teacherId 申请教师主键 ID
+         */
         public void setTeacherId(Long teacherId) {
             this.teacherId = teacherId;
         }
 
+        /**
+         * 获取匹配到的申请教师姓名。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、单元测试 {@code EduPrintExtraPaperAndWechatImportTest}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code teacherName} 供前端教师选择器回显。</li>
+         * </ul>
+         *
+         * @return 申请教师姓名，未匹配时为 {@code null}
+         */
         public String getTeacherName() {
             return teacherName;
         }
 
+        /**
+         * 设置匹配到的申请教师姓名。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#matchTeachersForTasks}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #teacherName}。</li>
+         * </ul>
+         *
+         * @param teacherName 申请教师姓名
+         */
         public void setTeacherName(String teacherName) {
             this.teacherName = teacherName;
         }
 
+        /**
+         * 获取任务申请教师是否匹配成功标志。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code teacherMatched}，控制前端“需人工确认教师”提醒展示。</li>
+         * </ul>
+         *
+         * @return 是否已匹配成功（默认 {@code false}）
+         */
         public Boolean getTeacherMatched() {
             return teacherMatched;
         }
 
+        /**
+         * 设置任务申请教师是否匹配成功标志。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#matchTeachersForTasks}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #teacherMatched}。</li>
+         * </ul>
+         *
+         * @param teacherMatched 是否已匹配成功
+         */
         public void setTeacherMatched(Boolean teacherMatched) {
             this.teacherMatched = teacherMatched;
         }
 
+        /**
+         * 获取任务适用年级名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#matchTeachersForTasks}（判空后用教师档案年级补全）、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：提交登记时写入 {@code edu_print_record.grade}。</li>
+         * </ul>
+         *
+         * @return 年级名称，未识别时为 {@code null}
+         */
         public String getGrade() {
             return grade;
         }
 
+        /**
+         * 设置任务适用年级名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#matchTeachersForTasks}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #grade}。</li>
+         * </ul>
+         *
+         * @param grade 年级名称
+         */
         public void setGrade(String grade) {
             this.grade = grade;
         }
 
+        /**
+         * 获取任务适用学科名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#matchTeachersForTasks}（判空后用教师档案学科补全）、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code subject} 供前端辅助展示。</li>
+         * </ul>
+         *
+         * @return 学科名称，未识别时为 {@code null}
+         */
         public String getSubject() {
             return subject;
         }
 
+        /**
+         * 设置任务适用学科名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#matchTeachersForTasks}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #subject}。</li>
+         * </ul>
+         *
+         * @param subject 学科名称
+         */
         public void setSubject(String subject) {
             this.subject = subject;
         }
 
+        /**
+         * 获取任务匹配的班级主键 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：提交登记时写入 {@code edu_print_record.class_id}。</li>
+         * </ul>
+         *
+         * @return 班级主键 ID，未匹配时为 {@code null}
+         */
         public Long getClassId() {
             return classId;
         }
 
+        /**
+         * 设置任务匹配的班级主键 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #classId}。</li>
+         * </ul>
+         *
+         * @param classId 班级主键 ID
+         */
         public void setClassId(Long classId) {
             this.classId = classId;
         }
 
+        /**
+         * 获取任务匹配的班级名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：提交登记时写入 {@code edu_print_record.class_name}。</li>
+         * </ul>
+         *
+         * @return 班级名称，未识别时为 {@code null}
+         */
         public String getClassName() {
             return className;
         }
 
+        /**
+         * 设置任务匹配的班级名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #className}。</li>
+         * </ul>
+         *
+         * @param className 班级名称
+         */
         public void setClassName(String className) {
             this.className = className;
         }
 
+        /**
+         * 获取任务提取的印刷份数。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}、Jackson 序列化器、单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：同步至顶层首条摘要并预填表单份数（最终落库 {@code edu_print_record.print_count}）。</li>
+         * </ul>
+         *
+         * @return 印刷份数，未提取到时为 {@code null}
+         */
         public Long getPrintCount() {
             return printCount;
         }
 
+        /**
+         * 设置任务提取的印刷份数。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #printCount}。</li>
+         * </ul>
+         *
+         * @param printCount 印刷份数
+         */
         public void setPrintCount(Long printCount) {
             this.printCount = printCount;
         }
 
+        /**
+         * 获取任务提取的每份页数。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（复用历史附件时判空回填）、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：预填表单每份页数（最终落库 {@code edu_print_record.page_count}）。</li>
+         * </ul>
+         *
+         * @return 每份页数，未识别时为 {@code null}
+         */
         public Long getPageCount() {
             return pageCount;
         }
 
+        /**
+         * 设置任务提取的每份页数。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #pageCount}。</li>
+         * </ul>
+         *
+         * @param pageCount 每份页数
+         */
         public void setPageCount(Long pageCount) {
             this.pageCount = pageCount;
         }
 
+        /**
+         * 获取任务提取的印刷方式字典值。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduPrintIntentExtractor#extract}、Jackson 序列化器、单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：预填表单单双面选择（最终落库 {@code edu_print_record.print_side}）。</li>
+         * </ul>
+         *
+         * @return 印刷方式（{@code "1"} 单页印刷，{@code "2"} 双页印刷，未知时为 {@code null}）
+         */
         public String getPrintSide() {
             return printSide;
         }
 
+        /**
+         * 设置任务提取的印刷方式字典值。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #printSide}。</li>
+         * </ul>
+         *
+         * @param printSide 印刷方式（{@code "1"} / {@code "2"}，允许 {@code null}）
+         */
         public void setPrintSide(String printSide) {
             this.printSide = printSide;
         }
 
+        /**
+         * 获取任务提取的纸张规格类型。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code WechatExportStructuredParser#parse}、{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（复用历史记录时判空补全）、Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：预填表单纸张规格（最终落库 {@code edu_print_record.paper_type}）。</li>
+         * </ul>
+         *
+         * @return 纸张规格类型（如 {@code "A4"}、{@code "A3"}、{@code "8K"}、{@code "16K"}），未知时为 {@code null}
+         */
         public String getPaperType() {
             return paperType;
         }
 
+        /**
+         * 设置任务提取的纸张规格类型。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #paperType}。</li>
+         * </ul>
+         *
+         * @param paperType 纸张规格类型
+         */
         public void setPaperType(String paperType) {
             this.paperType = paperType;
         }
 
+        /**
+         * 获取任务匹配的纸张耗材物品主键 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：提交登记时写入 {@code edu_print_record.paper_goods_id}（关联 {@code edu_goods.goods_id}）。</li>
+         * </ul>
+         *
+         * @return 纸张耗材物品 ID，未匹配时为 {@code null}
+         */
         public Long getPaperGoodsId() {
             return paperGoodsId;
         }
 
+        /**
+         * 设置任务匹配的纸张耗材物品主键 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #paperGoodsId}。</li>
+         * </ul>
+         *
+         * @param paperGoodsId 纸张耗材物品 ID
+         */
         public void setPaperGoodsId(Long paperGoodsId) {
             this.paperGoodsId = paperGoodsId;
         }
 
+        /**
+         * 获取任务匹配的纸张耗材物品名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code paperGoodsName} 供前端下拉框回显。</li>
+         * </ul>
+         *
+         * @return 纸张耗材物品名称，未匹配时为 {@code null}
+         */
         public String getPaperGoodsName() {
             return paperGoodsName;
         }
 
+        /**
+         * 设置任务匹配的纸张耗材物品名称。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #paperGoodsName}。</li>
+         * </ul>
+         *
+         * @param paperGoodsName 纸张耗材物品名称
+         */
         public void setPaperGoodsName(String paperGoodsName) {
             this.paperGoodsName = paperGoodsName;
         }
 
+        /**
+         * 获取任务是否已在数据库中通过来源会话与消息精确登记过。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（计算 {@link EduPrintOcrResult#firstUnregisteredIndex}）、Jackson 序列化器、单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code alreadyRegistered}，为 {@code true} 时前端默认锁定提交并提示“已登记，如需再次提交请选择重印”。</li>
+         * </ul>
+         *
+         * @return 是否已精确登记（默认 {@code false}）
+         */
         public Boolean getAlreadyRegistered() {
             return alreadyRegistered;
         }
 
+        /**
+         * 设置任务是否已在数据库中精确登记过。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}（当查询 {@code edu_print_record} 命中有效同源记录时置为 {@code true}）；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #alreadyRegistered}。</li>
+         * </ul>
+         *
+         * @param alreadyRegistered 是否已精确登记
+         */
         public void setAlreadyRegistered(Boolean alreadyRegistered) {
             this.alreadyRegistered = alreadyRegistered;
         }
 
+        /**
+         * 获取命中的历史已登记或疑似重复单据主键 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、单元测试 {@code EduPrintExtraPaperAndWechatImportTest}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code existingPrintId}，前端可用于查看原单（关联 {@code edu_print_record.print_id}）。</li>
+         * </ul>
+         *
+         * @return 历史单据主键 ID，未命中历史记录时为 {@code null}
+         */
         public Long getExistingPrintId() {
             return existingPrintId;
         }
 
+        /**
+         * 设置命中的历史已登记或疑似重复单据主键 ID。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #existingPrintId}。</li>
+         * </ul>
+         *
+         * @param existingPrintId 历史单据主键 ID
+         */
         public void setExistingPrintId(Long existingPrintId) {
             this.existingPrintId = existingPrintId;
         }
 
-        /** 特殊装订与排版备注说明 */
+        /**
+         * 特殊装订、排版、页码范围、替换或取消提醒等备注说明。
+         * <p>
+         * 对应数据库字段：{@code edu_print_record.remark}；同一任务关联多条特殊要求消息时由 {@code ChatPrefillParser} 以中文分号 {@code "；"} 追加拼接。
+         * </p>
+         */
         private String remark;
 
+        /**
+         * 获取特殊装订与排版备注说明。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}（多条备注拼接）、{@code EduPrintIntentExtractor#extract}、Jackson 序列化器、单元测试；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：提交登记时写入 {@code edu_print_record.remark}。</li>
+         * </ul>
+         *
+         * @return 备注说明文本，无特殊说明时为 {@code null}
+         */
         public String getRemark() {
             return remark;
         }
 
+        /**
+         * 设置特殊装订与排版备注说明。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code ChatPrefillParser#parse}、{@code EduPrintIntentExtractor#buildTaskList}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #remark}。</li>
+         * </ul>
+         *
+         * @param remark 备注说明文本
+         */
         public void setRemark(String remark) {
             this.remark = remark;
         }
 
+        /**
+         * 获取已登记或疑似重复历史单据的状态/时间描述。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、单元测试 {@code EduPrintExtraPaperAndWechatImportTest}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code existingRecordDesc}，供前端以提示文案展示重复来源与日期。</li>
+         * </ul>
+         *
+         * @return 历史单据描述文案，未命中历史记录时为 {@code null}
+         */
         public String getExistingRecordDesc() {
             return existingRecordDesc;
         }
 
+        /**
+         * 设置已登记或疑似重复历史单据的状态/时间描述。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：{@code EduOcrServiceImpl#checkExistingRecordsAndArrangeQueue}；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #existingRecordDesc}。</li>
+         * </ul>
+         *
+         * @param existingRecordDesc 历史单据描述文案
+         */
         public void setExistingRecordDesc(String existingRecordDesc) {
             this.existingRecordDesc = existingRecordDesc;
         }
 
+        /**
+         * 获取任务的颜色类别（带空值兜底，确保永不返回 {@code null}）。
+         * <p>
+         * 核心逻辑：若 {@link #colorCategory} 为 {@code null}，统一兜底返回默认颜色 {@code "黑白"}，
+         * 与顶层 {@link EduPrintOcrResult#getColorCategory()} 保持一致的空安全口径。<br>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器、前端任务表单渲染逻辑；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code colorCategory}，提交登记时落库 {@code edu_print_record.color_category}。</li>
+         * </ul>
+         *
+         * @return 非空颜色类别（{@code "黑白"} 或 {@code "彩色"}；字段为 {@code null} 时返回 {@code "黑白"}）
+         */
         public String getColorCategory() {
+            // 与顶层颜色口径保持一致：字段被置空时仍默认按校园高频黑白文印兜底
             return colorCategory != null ? colorCategory : "黑白";
         }
 
+        /**
+         * 设置任务的颜色类别。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：解析器或 JSON 反序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #colorCategory}。</li>
+         * </ul>
+         *
+         * @param colorCategory 颜色类别（推荐 {@code "黑白"} / {@code "彩色"}）
+         */
         public void setColorCategory(String colorCategory) {
             this.colorCategory = colorCategory;
         }
 
+        /**
+         * 获取任务的文印用途说明。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code printPurpose}，提交登记时落库 {@code edu_print_record.print_purpose}。</li>
+         * </ul>
+         *
+         * @return 文印用途说明，未提取时为 {@code null}
+         */
         public String getPrintPurpose() {
             return printPurpose;
         }
 
+        /**
+         * 设置任务的文印用途说明。
+         * <p>
+         * 事务/权限/校验：无（纯 DTO Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：解析器或 JSON 反序列化器；</li>
+         *   <li>内部依赖：无；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，写入 {@link #printPurpose}。</li>
+         * </ul>
+         *
+         * @param printPurpose 文印用途说明
+         */
         public void setPrintPurpose(String printPurpose) {
             this.printPurpose = printPurpose;
         }
 
+        /**
+         * 获取任务文印用途的兼容别名 Getter（映射至 {@link #printPurpose}）。
+         * <p>
+         * 兼容说明：用于保证 JSON 序列化同时输出 {@code purpose} 字段，兼容旧版任务卡片字段读取逻辑。<br>
+         * 事务/权限/校验：无（纯 DTO 别名 Getter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 序列化器及读取 {@code purpose} 的兼容调用方；</li>
+         *   <li>内部依赖：直接返回底层字段 {@link #printPurpose}；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：输出至 JSON 的 {@code purpose} 兼容字段。</li>
+         * </ul>
+         *
+         * @return 文印用途说明，与 {@link #getPrintPurpose()} 一致
+         */
         public String getPurpose() {
             return printPurpose;
         }
 
+        /**
+         * 设置任务文印用途的兼容别名 Setter（同步写入 {@link #printPurpose}）。
+         * <p>
+         * 兼容说明：允许反序列化或旧调用方通过 {@code purpose} 属性名向 {@link #printPurpose} 写入用途值。<br>
+         * 事务/权限/校验：无（纯 DTO 别名 Setter）。
+         * </p>
+         *
+         * <h4>【调用链路】</h4>
+         * <ul>
+         *   <li>上游调用方：Jackson 反序列化器及旧字段名调用方；</li>
+         *   <li>内部依赖：写入底层字段 {@link #printPurpose}；</li>
+         *   <li>下游交互：无；</li>
+         *   <li>返回流向：无返回值，更新 {@link #printPurpose}。</li>
+         * </ul>
+         *
+         * @param purpose 文印用途说明
+         */
         public void setPurpose(String purpose) {
             this.printPurpose = purpose;
         }
