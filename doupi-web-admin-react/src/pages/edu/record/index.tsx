@@ -2161,10 +2161,14 @@ const PrintRecordPage: React.FC = () => {
         classList,
         values.grade || editTarget.grade || ''
       );
+      const formattedPrintTime = values.printTime
+        ? (dayjs.isDayjs(values.printTime) ? values.printTime.format('YYYY-MM-DD HH:mm:ss') : values.printTime)
+        : undefined;
       setEditSaving(true);
       await updateRecord({
         printId: editTarget.printId,
         ...restEditValues,
+        printTime: formattedPrintTime,
         printPurpose: (values.printPurpose || '').trim(),
         remark: '',
         classId: resolvedClass.classId,
@@ -2177,6 +2181,7 @@ const PrintRecordPage: React.FC = () => {
       setEditTarget(null);
       actionRef.current?.reload();
     } catch (e: any) {
+      if (e?.errorFields) return;
       message.error(e.message || '保存失败');
     } finally {
       setEditSaving(false);
