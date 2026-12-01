@@ -60,7 +60,14 @@ import { listRecord } from '@/api/edu/record';
 import { listTeacher } from '@/api/edu/teacher';
 import { getDicts } from '@/api/system/dict';
 import { downloadExcel } from '@/utils/download';
-import { formatExtraPaperLabel, isLegacyExtraPaperRecord } from '../record/printRules';
+import {
+  ALL_GRADE_CLASS_LABEL,
+  PERSONAL_USAGE_LABEL,
+  formatExtraPaperLabel,
+  isLegacyExtraPaperRecord,
+  isUploadedAttachmentUrl,
+  mergePurposeAndRemark,
+} from '../record/printRules';
 import { useTableMultiSort } from '@/hooks/useTableMultiSort';
 
 const { Text, Title } = Typography;
@@ -152,7 +159,7 @@ const PrintLedgerReportPage: React.FC = () => {
 
   // 初始化加载教师列表及数据字典
   useEffect(() => {
-    listTeacher({ pageSize: 200 }).then((res: any) => {
+    listTeacher({ pageSize: 500 }).then((res: any) => {
       if (res && res.code === 200) {
         setTeacherList(res.rows || []);
       }
@@ -171,30 +178,40 @@ const PrintLedgerReportPage: React.FC = () => {
     }).catch(() => {});
   }, []);
 
-  // 数字转中文大写金额函数（财会凭证专用）
+  // 数字转中文大写金额函数（先转整数分，避免 IEEE-754 浮点误差丢 1 分）
   const digitUppercase = (n: number) => {
-    const fraction = ['角', '分'];
+    const totalFen = Math.round(Math.abs(Number(n) || 0) * 100);
+    if (totalFen === 0) return '零元整';
+
     const digit = ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖'];
     const unit = [
       ['元', '万', '亿'],
       ['', '拾', '佰', '仟'],
     ];
-    let num = Math.abs(n);
-    let s = '';
-    for (let i = 0; i < fraction.length; i++) {
-      s += (digit[Math.floor(num * 10 * Math.pow(10, i)) % 10] + fraction[i]).replace(/零./, '');
+
+    const jiao = Math.floor((totalFen % 100) / 10);
+    const fen = totalFen % 10;
+    let yuan = Math.floor(totalFen / 100);
+
+    let fracStr = '';
+    if (jiao > 0) fracStr += `${digit[jiao]}角`;
+    if (fen > 0) {
+      if (jiao === 0 && yuan > 0) fracStr += '零';
+      fracStr += `${digit[fen]}分`;
     }
-    s = s || '整';
-    num = Math.floor(num);
-    for (let i = 0; i < unit[0].length && num > 0; i++) {
+    if (!fracStr) fracStr = '整';
+
+    let intStr = '';
+    for (let i = 0; i < unit[0].length && yuan > 0; i++) {
       let p = '';
-      for (let j = 0; j < unit[1].length && num > 0; j++) {
-        p = digit[num % 10] + unit[1][j] + p;
-        num = Math.floor(num / 10);
+      for (let j = 0; j < unit[1].length && yuan > 0; j++) {
+        p = digit[yuan % 10] + unit[1][j] + p;
+        yuan = Math.floor(yuan / 10);
       }
-      s = p.replace(/(零.)*零$/, '').replace(/^$/, '零') + unit[0][i] + s;
+      intStr = p.replace(/(零.)*零$/, '').replace(/^$/, '零') + unit[0][i] + intStr;
     }
-    return s.replace(/(零.)*零元/, '元').replace(/(零.)+/g, '零').replace(/^整$/, '零元整');
+    intStr = intStr.replace(/(零.)*零元/, '元').replace(/(零.)+/g, '零');
+    return `${intStr}${fracStr}` || '零元整';
   };
 
   // 打印记账凭证
@@ -261,15 +278,16 @@ const PrintLedgerReportPage: React.FC = () => {
         const pPrints = Number(sum.pendingPrintCount ?? 0);
         const pPages = Number(sum.pendingPages ?? 0);
         const canJobs = Number(sum.cancelledJobs ?? 0);
+        const canPrints = Number(sum.cancelledPrintCount ?? 0);
         const canPages = Number(sum.cancelledPages ?? 0);
         const totalErrorCount = Number(sum.totalErrorCount ?? 0);
 
-        // 如果用户主动按“作废”筛选，则消耗量对齐作废，否则展示实际已完成印刷的消耗量
+        // 如果用户主动按“作废”或“待印刷”筛选，则核心卡片对齐对应状态，否则展示实际已完成印刷的消耗量
         const isQueryCancelled = params.status === '2';
         const isQueryPending = params.status === '0';
-        const displayPages = isQueryCancelled ? canPages : (isQueryPending ? pPages : (params.status === '1' ? cPages : cPages));
-        const displayPrints = isQueryCancelled ? 0 : (isQueryPending ? pPrints : (params.status === '1' ? cPrints : cPrints));
-        const displayJobs = isQueryCancelled ? canJobs : (isQueryPending ? pJobs : (params.status === '1' ? cJobs : cJobs));
+        const displayPages = isQueryCancelled ? canPages : (isQueryPending ? pPages : cPages);
+        const displayPrints = isQueryCancelled ? canPrints : (isQueryPending ? pPrints : cPrints);
+        const displayJobs = isQueryCancelled ? canJobs : (isQueryPending ? pJobs : cJobs);
         const unitPrice = Number(sum.unitPrice ?? 0.06);
         const sheetsPerReam = Number(sum.sheetsPerReam ?? 500);
         const reams = Number((displayPages / sheetsPerReam).toFixed(1));
@@ -310,6 +328,47 @@ const PrintLedgerReportPage: React.FC = () => {
     loadReportData(queryParams);
   }, []);
 
+  // 组装统一筛选参数（同步快捷时间与表单全部条件，确保汇总卡片与明细表格严格一致）
+  const buildQueryParamsFromForm = (overrideDate?: { beginTime?: string; endTime?: string; useOverride?: boolean }) => {
+    const values = filterForm.getFieldsValue();
+    let beginTime: string | undefined;
+    let endTime: string | undefined;
+    if (overrideDate?.useOverride) {
+      beginTime = overrideDate.beginTime;
+      endTime = overrideDate.endTime;
+    } else {
+      const dateRange = values.dateRange;
+      if (dateRange && dateRange[0] && dateRange[1]) {
+        beginTime = dateRange[0].format('YYYY-MM-DD');
+        endTime = dateRange[1].format('YYYY-MM-DD');
+      }
+    }
+
+    let statusVal = values.status;
+    let excludeCancelled = 'true';
+    if (statusVal === 'ALL') {
+      statusVal = '';
+      excludeCancelled = 'false'; // 查看全部包含作废
+    } else if (statusVal === '2') {
+      excludeCancelled = 'false'; // 专门查作废
+    } else if (!statusVal) {
+      excludeCancelled = 'true'; // 默认全部有效（排除作废）
+    }
+
+    return {
+      printName: values.printName || undefined,
+      grade: values.grade || undefined,
+      paperType: values.paperType || undefined,
+      teacherId: values.teacherId || undefined,
+      status: statusVal || undefined,
+      params: {
+        excludeCancelled,
+        beginTime,
+        endTime,
+      },
+    };
+  };
+
   // 快捷时间切换
   const handleQuickDateChange = (val: string) => {
     setQuickDate(val);
@@ -345,58 +404,16 @@ const PrintLedgerReportPage: React.FC = () => {
       filterForm.setFieldsValue({ dateRange: undefined });
     }
 
-    const nextParams = {
-      ...queryParams,
-      params: {
-        ...queryParams.params,
-        beginTime,
-        endTime,
-      },
-    };
+    const nextParams = buildQueryParamsFromForm({ beginTime, endTime, useOverride: true });
     setQueryParams(nextParams);
     loadReportData(nextParams);
-    actionRef.current?.reload();
   };
 
   // 表单查询
   const handleSearch = () => {
-    const values = filterForm.getFieldsValue();
-    const dateRange = values.dateRange;
-    let beginTime: string | undefined = undefined;
-    let endTime: string | undefined = undefined;
-    if (dateRange && dateRange[0] && dateRange[1]) {
-      beginTime = dateRange[0].format('YYYY-MM-DD');
-      endTime = dateRange[1].format('YYYY-MM-DD');
-    }
-
-    // 状态处理
-    let statusVal = values.status;
-    let excludeCancelled = 'true';
-    if (statusVal === 'ALL') {
-      statusVal = '';
-      excludeCancelled = 'false'; // 查看全部包含作废
-    } else if (statusVal === '2') {
-      excludeCancelled = 'false'; // 专门查作废
-    } else if (!statusVal) {
-      excludeCancelled = 'true'; // 默认全部有效（排除作废）
-    }
-
-    const nextParams = {
-      printName: values.printName || undefined,
-      grade: values.grade || undefined,
-      paperType: values.paperType || undefined,
-      teacherId: values.teacherId || undefined,
-      status: statusVal || undefined,
-      params: {
-        excludeCancelled,
-        beginTime,
-        endTime,
-      },
-    };
-
+    const nextParams = buildQueryParamsFromForm();
     setQueryParams(nextParams);
     loadReportData(nextParams);
-    actionRef.current?.reload();
   };
 
   // 重置筛选
@@ -415,7 +432,6 @@ const PrintLedgerReportPage: React.FC = () => {
     };
     setQueryParams(defaultParams);
     loadReportData(defaultParams);
-    actionRef.current?.reload();
   };
 
   // 导出台账 Excel
@@ -623,19 +639,22 @@ const PrintLedgerReportPage: React.FC = () => {
                   {displayName}
                 </span>
               </div>
-              {r.remark && (
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: 'rgba(0, 0, 0, 0.45)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  备注: {r.remark}
-                </div>
-              )}
+              {(() => {
+                const mergedNote = mergePurposeAndRemark(r.printPurpose, r.remark);
+                return mergedNote ? (
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: 'rgba(0, 0, 0, 0.45)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    用途/备注: {mergedNote}
+                  </div>
+                ) : null;
+              })()}
             </div>
           </Tooltip>
         );
@@ -659,13 +678,27 @@ const PrintLedgerReportPage: React.FC = () => {
     {
       title: renderSortHeader('领用年级/班级', 'grade', '领用年级', 'grade', 'ascend', 'left'),
       dataIndex: 'grade',
-      width: 120,
-      render: (_, r) => (
-        <span>
-          <Tag color="cyan">{r.grade || '全校'}</Tag>
-          {r.className && <Tag color="blue">{r.className}</Tag>}
-        </span>
-      ),
+      width: 145,
+      render: (_, r) => {
+        if (r.className === PERSONAL_USAGE_LABEL) {
+          return <Tag color="purple">{PERSONAL_USAGE_LABEL}</Tag>;
+        }
+        return (
+          <Tooltip title={`${r.grade || '全校'} ${r.className || ''}`.trim()} placement="topLeft">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: 135, overflow: 'hidden' }}>
+              <Tag color="cyan" style={{ margin: 0, flexShrink: 0 }}>{r.grade || '全校'}</Tag>
+              {r.className && (
+                <Tag
+                  color={r.className === ALL_GRADE_CLASS_LABEL ? 'blue' : 'geekblue'}
+                  style={{ margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {r.className}
+                </Tag>
+              )}
+            </span>
+          </Tooltip>
+        );
+      },
     },
     {
       title: renderSortHeader('申请教师', 'teacherName', '申请教师', 'teacher_name', 'ascend', 'left'),
@@ -873,7 +906,7 @@ const PrintLedgerReportPage: React.FC = () => {
           </Form.Item>
 
           <Form.Item name="dateRange" label="印刷日期范围">
-            <RangePicker style={{ width: 240 }} />
+            <RangePicker style={{ width: 240 }} onChange={() => setQuickDate('')} />
           </Form.Item>
 
           <Form.Item name="grade" label="所属年级">
@@ -932,7 +965,12 @@ const PrintLedgerReportPage: React.FC = () => {
           </Form.Item>
 
           <Form.Item name="printName" label="资料名称">
-            <Input placeholder="输入试卷/资料名称关键字" allowClear style={{ width: 180 }} />
+            <Input
+              placeholder="输入试卷/资料名称关键字"
+              allowClear
+              onPressEnter={handleSearch}
+              style={{ width: 180 }}
+            />
           </Form.Item>
 
           <Form.Item>
@@ -954,7 +992,7 @@ const PrintLedgerReportPage: React.FC = () => {
           <Col xs={24} sm={12} md={4} style={{ flex: '1 1 20%' }}>
             <Card bordered={false} style={{ borderRadius: 12, background: 'linear-gradient(135deg, #F0F5FF 0%, #FFFFFF 100%)' }}>
               <Statistic
-                title="实际印刷总耗纸"
+                title={queryParams.status === '0' ? '待印刷预计耗纸' : queryParams.status === '2' ? '已作废冲销耗纸' : '实际印刷总耗纸'}
                 value={summary.totalPages}
                 suffix="张"
                 prefix={<FileTextOutlined style={{ color: '#1677FF' }} />}
@@ -969,7 +1007,7 @@ const PrintLedgerReportPage: React.FC = () => {
           <Col xs={24} sm={12} md={4} style={{ flex: '1 1 20%' }}>
             <Card bordered={false} style={{ borderRadius: 12, background: 'linear-gradient(135deg, #F6FFED 0%, #FFFFFF 100%)' }}>
               <Statistic
-                title="累计印制试卷总份数"
+                title={queryParams.status === '0' ? '待印刷试卷总份数' : queryParams.status === '2' ? '已作废试卷总份数' : '累计印制试卷总份数'}
                 value={summary.totalPrintCount}
                 suffix="份"
                 prefix={<PrinterOutlined style={{ color: '#52C41A' }} />}
@@ -1000,7 +1038,7 @@ const PrintLedgerReportPage: React.FC = () => {
           <Col xs={24} sm={12} md={4} style={{ flex: '1 1 20%' }}>
             <Card bordered={false} style={{ borderRadius: 12, background: 'linear-gradient(135deg, #F9F0FF 0%, #FFFFFF 100%)' }}>
               <Statistic
-                title="有效印刷批次"
+                title={queryParams.status === '0' ? '待印刷批次' : queryParams.status === '2' ? '已作废冲销批次' : '已完成印刷批次'}
                 value={summary.totalJobs}
                 suffix="批"
                 prefix={<AppstoreOutlined style={{ color: '#722ED1' }} />}
@@ -1047,7 +1085,7 @@ const PrintLedgerReportPage: React.FC = () => {
       {/* 作废冲销状态提醒 */}
       {summary.cancelledJobs > 0 && queryParams.status !== '2' && (
         <Alert
-          message={
+          title={
             <span>
               审计提示：系统已严格执行台账规范，累计 <strong>{summary.cancelledJobs}</strong> 笔已作废文印登记及 <strong>{summary.cancelledPages}</strong> 张纸张已从有效消耗中彻底剔除，对应出库单已同步冲销回退库存。
             </span>
@@ -1081,15 +1119,18 @@ const PrintLedgerReportPage: React.FC = () => {
                     columns={ledgerColumns}
                     rowKey="printId"
                     search={false}
+                    params={queryParams}
                     headerTitle={
                       <Space size={12}>
                         <FileTextOutlined style={{ color: '#1677FF' }} />
                         <span style={{ fontWeight: 600 }}>文印耗材流水明细台账</span>
                         <Tag color="blue">
-                          当前筛选已完成耗用: {summary.totalPages.toLocaleString()} 张 / {summary.completedPrintCount.toLocaleString()} 份
+                          当前筛选已完成耗用: {summary.completedPages.toLocaleString()} 张 / {summary.completedPrintCount.toLocaleString()} 份
                         </Tag>
                         {summary.pendingPages > 0 && (
-                          <Tag color="orange">排队待印: {summary.pendingPages.toLocaleString()} 张</Tag>
+                          <Tag color="orange">
+                            排队待印: {summary.pendingPages.toLocaleString()} 张 / {summary.pendingPrintCount.toLocaleString()} 份
+                          </Tag>
                         )}
                       </Space>
                     }
@@ -1100,39 +1141,58 @@ const PrintLedgerReportPage: React.FC = () => {
                     }}
                     scroll={{ x: 1300 }}
                     summary={(pageData) => {
+                      const targetStatus =
+                        queryParams.status === '0' ? '0' : queryParams.status === '2' ? '2' : '1';
+                      const summaryLabel =
+                        targetStatus === '0'
+                          ? '本页待印刷小计'
+                          : targetStatus === '2'
+                            ? '本页已作废小计'
+                            : '本页已完成小计';
                       let pagePrintCount = 0;
                       let pageTotalPages = 0;
+                      let pageErrorCount = 0;
                       let pageCost = 0;
-                      let completedCount = 0;
+                      let matchedCount = 0;
                       pageData.forEach((row: any) => {
-                        if (row.status === '1') {
+                        if (row.status === targetStatus) {
                           pagePrintCount += Number(row.printCount || 0);
                           pageTotalPages += Number(row.totalPages || 0);
+                          pageErrorCount += Number(row.errorCount || 0);
                           pageCost += Number(row.totalPages || 0) * summary.unitPrice;
-                          completedCount++;
+                          matchedCount++;
                         }
                       });
                       return (
                         <Table.Summary fixed>
                           <Table.Summary.Row style={{ background: '#fafafa', fontWeight: 'bold' }}>
-                            <Table.Summary.Cell index={0} colSpan={7} align="center">
-                              <span>本页已完成小计 ({completedCount} 笔已完成印刷批次)</span>
+                            <Table.Summary.Cell index={0} colSpan={8} align="center">
+                              <span>
+                                {summaryLabel} ({matchedCount} 笔)
+                              </span>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={1} align="right">
+                            <Table.Summary.Cell index={8} align="right">
                               <span style={{ color: '#1677FF' }}>{pagePrintCount.toLocaleString()} 份</span>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={2} align="right">
+                            <Table.Summary.Cell index={9} align="right">
                               <span style={{ color: '#52C41A' }}>{pageTotalPages.toLocaleString()} 张</span>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={3} align="right">
+                            <Table.Summary.Cell index={10} align="right">
+                              {pageErrorCount > 0 ? (
+                                <span style={{ color: '#FA8C16' }}>{pageErrorCount.toLocaleString()} 张</span>
+                              ) : (
+                                <Text type="secondary">-</Text>
+                              )}
+                            </Table.Summary.Cell>
+                            <Table.Summary.Cell index={11} align="right">
                               <span style={{ color: '#FA8C16' }}>¥ {pageCost.toFixed(2)}</span>
                             </Table.Summary.Cell>
-                            <Table.Summary.Cell index={4} colSpan={4} />
+                            <Table.Summary.Cell index={12} colSpan={4} />
                           </Table.Summary.Row>
                         </Table.Summary>
                       );
                     }}
-                    request={async (params) => {
+                    request={async (params: any) => {
                       try {
                         const sortParams = getSortParams();
                         const reqQuery: any = {
@@ -1140,14 +1200,14 @@ const PrintLedgerReportPage: React.FC = () => {
                           pageNum: params.current,
                           pageSize: params.pageSize,
                         };
-                        if (queryParams.printName) reqQuery.printName = queryParams.printName;
-                        if (queryParams.grade) reqQuery.grade = queryParams.grade;
-                        if (queryParams.paperType) reqQuery.paperType = queryParams.paperType;
-                        if (queryParams.teacherId) reqQuery.teacherId = queryParams.teacherId;
-                        if (queryParams.status) reqQuery.status = queryParams.status;
-                        if (queryParams.params?.excludeCancelled) reqQuery['params[excludeCancelled]'] = queryParams.params.excludeCancelled;
-                        if (queryParams.params?.beginTime) reqQuery['params[beginTime]'] = queryParams.params.beginTime;
-                        if (queryParams.params?.endTime) reqQuery['params[endTime]'] = queryParams.params.endTime;
+                        if (params.printName) reqQuery.printName = params.printName;
+                        if (params.grade) reqQuery.grade = params.grade;
+                        if (params.paperType) reqQuery.paperType = params.paperType;
+                        if (params.teacherId) reqQuery.teacherId = params.teacherId;
+                        if (params.status) reqQuery.status = params.status;
+                        if (params.params?.excludeCancelled) reqQuery['params[excludeCancelled]'] = params.params.excludeCancelled;
+                        if (params.params?.beginTime) reqQuery['params[beginTime]'] = params.params.beginTime;
+                        if (params.params?.endTime) reqQuery['params[endTime]'] = params.params.endTime;
 
                         const res: any = await listRecord(reqQuery);
                         return {
@@ -1173,7 +1233,7 @@ const PrintLedgerReportPage: React.FC = () => {
               children: (
                 <Table
                   dataSource={gradeStats}
-                  rowKey="grade"
+                  rowKey={(r, i) => `${r.grade || 'all'}_${i}`}
                   pagination={false}
                   bordered
                   columns={[
@@ -1484,7 +1544,11 @@ const PrintLedgerReportPage: React.FC = () => {
                     <strong>{selectedRecord.teacherName || '系统经办'}</strong>
                   </Descriptions.Item>
                   <Descriptions.Item label="领用年级/班级">
-                    {selectedRecord.grade || '全校'} {selectedRecord.className || ''}
+                    {selectedRecord.className === PERSONAL_USAGE_LABEL ? (
+                      <Tag color="purple">{PERSONAL_USAGE_LABEL}</Tag>
+                    ) : (
+                      `${selectedRecord.grade || '全校'} ${selectedRecord.className || ''}`.trim()
+                    )}
                   </Descriptions.Item>
                   <Descriptions.Item label="耗材规格型号">
                     <Tag color="purple">{selectedRecord.paperType || 'A4'}</Tag>
@@ -1529,8 +1593,8 @@ const PrintLedgerReportPage: React.FC = () => {
                       {digitUppercase(Number(selectedRecord.totalPages || 0) * summary.unitPrice)}
                     </strong>
                   </Descriptions.Item>
-                  <Descriptions.Item label="业务备注说明" span={2}>
-                    {selectedRecord.remark || '常规教学试卷与课后讲义印制'}
+                  <Descriptions.Item label="用途与备注" span={2}>
+                    {mergePurposeAndRemark(selectedRecord.printPurpose, selectedRecord.remark) || '常规教学试卷与课后讲义印制'}
                   </Descriptions.Item>
                 </Descriptions>
 
@@ -1558,8 +1622,7 @@ const PrintLedgerReportPage: React.FC = () => {
                 )}
                 {selectedRecord.attachment && (
                   <Descriptions.Item label="原稿电子附件">
-                    {/^https?:\/\//i.test(String(selectedRecord.attachment).trim()) ||
-                    String(selectedRecord.attachment).trim().startsWith('/profile/') ? (
+                    {isUploadedAttachmentUrl(selectedRecord.attachment) ? (
                       <Button
                         type="link"
                         icon={<PaperClipOutlined />}

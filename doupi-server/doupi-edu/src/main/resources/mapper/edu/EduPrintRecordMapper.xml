@@ -85,7 +85,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="colorCategory != null  and colorCategory != ''"> and (r.color_category = #{colorCategory} or (r.color_category = '黑白' and #{colorCategory} = '1') or (r.color_category = '彩色' and #{colorCategory} = '2'))</if>
             <if test="printPurpose != null  and printPurpose != ''"> and r.print_purpose like concat('%', #{printPurpose}, '%')</if>
             <if test="teacherId != null "> and r.teacher_id = #{teacherId}</if>
-            <if test="grade != null and grade != ''"> and r.grade = #{grade}</if>
+            <if test="grade != null and grade != ''">
+                <choose>
+                    <when test="grade == '全校通用'"> and (r.grade is null or r.grade = '' or r.grade = '全校通用')</when>
+                    <otherwise> and r.grade = #{grade}</otherwise>
+                </choose>
+            </if>
             <if test="classId != null "> and r.class_id = #{classId}</if>
             <if test="className != null and className != ''"> and IFNULL(NULLIF(r.class_name, ''), c.class_name) like concat('%', #{className}, '%')</if>
             <if test="operator != null  and operator != ''"> and r.operator like concat('%', #{operator}, '%')</if>
@@ -255,6 +260,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             coalesce(sum(case when status = '0' then print_count else 0 end), 0) as pendingPrintCount,
             coalesce(sum(case when status = '0' then total_pages else 0 end), 0) as pendingPages,
             coalesce(sum(case when status = '2' then 1 else 0 end), 0) as cancelledJobs,
+            coalesce(sum(case when status = '2' then print_count else 0 end), 0) as cancelledPrintCount,
             coalesce(sum(case when status = '2' then total_pages else 0 end), 0) as cancelledPages,
             coalesce(sum(case when status != '2' then coalesce(error_count, 0) else 0 end), 0) as totalErrorCount
         from edu_print_record
@@ -263,7 +269,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="status != null and status != ''"> and status = #{status}</if>
             <if test="printName != null and printName != ''"> and print_name like concat('%', #{printName}, '%')</if>
             <if test="paperType != null and paperType != ''"> and paper_type = #{paperType}</if>
-            <if test="grade != null and grade != ''"> and grade = #{grade}</if>
+            <if test="grade != null and grade != ''">
+                <choose>
+                    <when test="grade == '全校通用'"> and (grade is null or grade = '' or grade = '全校通用')</when>
+                    <otherwise> and grade = #{grade}</otherwise>
+                </choose>
+            </if>
             <if test="teacherId != null"> and teacher_id = #{teacherId}</if>
             <if test="params.beginTime != null and params.beginTime != ''">
                 and date_format(print_time,'%y%m%d') &gt;= date_format(#{params.beginTime},'%y%m%d')
@@ -287,7 +298,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="status != null and status != ''"> and status = #{status}</if>
             <if test="status == null or status == ''"> and status != '2'</if>
             <if test="printName != null and printName != ''"> and print_name like concat('%', #{printName}, '%')</if>
-            <if test="grade != null and grade != ''"> and grade = #{grade}</if>
+            <if test="grade != null and grade != ''">
+                <choose>
+                    <when test="grade == '全校通用'"> and (grade is null or grade = '' or grade = '全校通用')</when>
+                    <otherwise> and grade = #{grade}</otherwise>
+                </choose>
+            </if>
             <if test="teacherId != null"> and teacher_id = #{teacherId}</if>
             <if test="params.beginTime != null and params.beginTime != ''">
                 and date_format(print_time,'%y%m%d') &gt;= date_format(#{params.beginTime},'%y%m%d')
@@ -296,7 +312,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 and date_format(print_time,'%y%m%d') &lt;= date_format(#{params.endTime},'%y%m%d')
             </if>
         </where>
-        group by paper_type
+        group by coalesce(nullif(paper_type, ''), '未指定')
         order by totalPages desc
     </select>
 
@@ -314,6 +330,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="status == null or status == ''"> and status != '2'</if>
             <if test="printName != null and printName != ''"> and print_name like concat('%', #{printName}, '%')</if>
             <if test="paperType != null and paperType != ''"> and paper_type = #{paperType}</if>
+            <if test="grade != null and grade != ''">
+                <choose>
+                    <when test="grade == '全校通用'"> and (grade is null or grade = '' or grade = '全校通用')</when>
+                    <otherwise> and grade = #{grade}</otherwise>
+                </choose>
+            </if>
             <if test="teacherId != null"> and teacher_id = #{teacherId}</if>
             <if test="params.beginTime != null and params.beginTime != ''">
                 and date_format(print_time,'%y%m%d') &gt;= date_format(#{params.beginTime},'%y%m%d')
@@ -322,7 +344,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 and date_format(print_time,'%y%m%d') &lt;= date_format(#{params.endTime},'%y%m%d')
             </if>
         </where>
-        group by grade
+        group by coalesce(nullif(grade, ''), '全校通用')
         order by totalPages desc
     </select>
 
@@ -342,7 +364,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="status != null and status != ''"> and r.status = #{status}</if>
             <if test="status == null or status == ''"> and r.status != '2'</if>
             <if test="printName != null and printName != ''"> and r.print_name like concat('%', #{printName}, '%')</if>
-            <if test="grade != null and grade != ''"> and r.grade = #{grade}</if>
+            <if test="grade != null and grade != ''">
+                <choose>
+                    <when test="grade == '全校通用'"> and (r.grade is null or r.grade = '' or r.grade = '全校通用')</when>
+                    <otherwise> and r.grade = #{grade}</otherwise>
+                </choose>
+            </if>
             <if test="paperType != null and paperType != ''"> and r.paper_type = #{paperType}</if>
             <if test="teacherId != null"> and r.teacher_id = #{teacherId}</if>
             <if test="params.beginTime != null and params.beginTime != ''">
@@ -352,9 +379,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                 and date_format(r.print_time,'%y%m%d') &lt;= date_format(#{params.endTime},'%y%m%d')
             </if>
         </where>
-        group by r.teacher_id, coalesce(u.nick_name, t.teacher_name), coalesce(u.subject, t.subject)
+        group by r.teacher_id, coalesce(u.nick_name, t.teacher_name, '未知教师'), coalesce(u.subject, t.subject, '学科通用')
         order by totalPages desc
-        limit 10
+        limit 100
     </select>
 
     <select id="selectMonthlyPrintStats" resultType="java.util.Map">

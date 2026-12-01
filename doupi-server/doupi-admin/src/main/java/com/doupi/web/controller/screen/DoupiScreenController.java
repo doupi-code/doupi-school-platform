@@ -322,7 +322,10 @@ public class DoupiScreenController extends BaseController
         }
         eduData.put("paperDistribution", paperStats);
         eduData.put("gradePrintStats", printVo != null && printVo.getGradeStats() != null ? printVo.getGradeStats() : Collections.emptyList());
-        eduData.put("teacherRanking", printVo != null && printVo.getTeacherStats() != null ? printVo.getTeacherStats() : Collections.emptyList());
+        List<Map<String, Object>> allTeacherStats = printVo != null && printVo.getTeacherStats() != null
+                ? printVo.getTeacherStats()
+                : Collections.emptyList();
+        eduData.put("teacherRanking", allTeacherStats.size() > 10 ? new ArrayList<>(allTeacherStats.subList(0, 10)) : allTeacherStats);
         eduData.put("monthlyTrends", printVo != null && printVo.getMonthlyTrends() != null ? printVo.getMonthlyTrends() : Collections.emptyList());
 
         // 文印学科推断统计与最新记录
