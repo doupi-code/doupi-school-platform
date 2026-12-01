@@ -287,7 +287,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
     <select id="selectPaperTypeStats" parameterType="EduPrintRecord" resultType="java.util.Map">
         select
-            coalesce(paper_type, '未指定') as paperType,
+            coalesce(nullif(paper_type, ''), '未指定') as paperType,
             count(1) as jobCount,
             coalesce(sum(total_pages), 0) as totalPages,
             coalesce(sum(print_count), 0) as totalPrintCount,
